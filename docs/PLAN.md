@@ -1,0 +1,67 @@
+# PLAN
+
+Tareas en orden. El orquestador toma la primera sin marcar, la reparte y la marca `[x]`
+cuando Testing da `APROBADO`. Base ya hecha: login, registro, cierre de sesión, panel vacío,
+middleware y validación de acceso.
+
+## Bloque A · Mi información (sin IA)
+
+- [ ] **A1. Perfil.** Tabla `perfiles` (una fila por persona): nombre, titular, correo de
+  contacto, teléfono, ubicación, resumen, enlaces (LinkedIn, GitHub, portfolio).
+  Página `/informacion` con formulario para verlo y editarlo.
+  *Acepta si:* guardo, recargo y los datos siguen ahí; otra cuenta no los ve.
+
+- [ ] **A2. Elementos de la trayectoria.** Tabla `elementos` con tipo (experiencia,
+  formación, curso, proyecto, aptitud), título, entidad, fecha de inicio y fin (fin vacía =
+  actualidad), descripción, enlace y **etiquetas** (lista de textos libres).
+  En `/informacion`: añadir, editar y borrar; listado agrupado por tipo y ordenado por fecha;
+  filtro por etiqueta.
+  *Acepta si:* puedo crear un curso con etiquetas "IA" y "Python" y filtrarlo por "IA".
+
+## Bloque B · Versiones del CV (sin IA)
+
+- [ ] **B1. Crear versión por etiquetas.** Tabla `versiones` con nombre, plantilla
+  (clásica / moderna / ATS), etiquetas elegidas, resumen propio y lista ordenada de ids de
+  elementos incluidos. Página `/versiones`: crear una versión eligiendo etiquetas (se
+  preseleccionan los elementos que las tienen) y marcar o desmarcar elementos a mano.
+  *Acepta si:* creo "Frontend junior" con la etiqueta "Web" y solo aparecen esos elementos.
+
+- [ ] **B2. Vista del CV y PDF.** `/versiones/[id]` muestra el CV con la plantilla elegida y
+  un botón "Descargar PDF" que abre el diálogo de imprimir. Las tres plantillas caben en
+  una página A4 con datos normales.
+  *Acepta si:* al imprimir solo sale el CV, sin cabecera ni botones.
+
+## Bloque C · Inteligencia artificial
+
+- [ ] **C1. Base de IA.** `src/lib/ia/` (env, cliente, límite diario con tabla `usos_ia`,
+  tratamiento de errores) siguiendo D10. Sin pantalla todavía.
+  *Acepta si:* los tests cubren límite superado, respuesta no válida y error de cuota con
+  la IA simulada.
+
+- [ ] **C2. Adaptar a una oferta.** En `/versiones/nueva-con-ia`: pego el texto de una
+  oferta → la IA propone nombre de versión, resumen adaptado, elementos a incluir (por id) y
+  orden, y una lista de palabras clave de la oferta que **no** aparecen en mi información
+  (para que yo decida, nunca para añadirlas). Reviso, cambio lo que quiera y guardo como
+  versión normal.
+  *Acepta si:* la propuesta solo usa elementos que existen y puedo editarla antes de guardar.
+
+- [ ] **C3. Importar un CV.** En `/informacion/importar`: pego el texto de un CV → la IA
+  propone perfil y elementos con tipo, fechas y etiquetas sugeridas → marco cuáles guardo.
+  *Acepta si:* nada se guarda hasta que pulso "Guardar seleccionados".
+
+## Bloque D · Candidaturas (extra)
+
+- [ ] **D1. Registro de candidaturas.** Tabla `candidaturas`: empresa, puesto, enlace,
+  fecha, estado (pendiente de enviar, enviada, entrevista, oferta, descartada), versión del
+  CV usada (opcional) y notas. Página `/candidaturas` con alta, edición, borrado, filtro por
+  estado y contador por estado.
+  *Acepta si:* puedo vincular una candidatura a una versión y abrirla desde ahí.
+
+## Bloque E · Entrega
+
+- [ ] **E1. Datos de demostración.** `supabase/demo.sql` con datos **inventados** para el
+  usuario de prueba (perfil, ~10 elementos con etiquetas, 2 versiones, 4 candidaturas).
+  Instrucciones en el README para ejecutarlo con el id de ese usuario.
+- [ ] **E2. Revisión final.** Testing revisa TODO el proyecto contra `DIRECTRICES.md`.
+- [ ] **E3. README final.** Enlace de producción, usuario de prueba y resumen de
+  `docs/REGISTRO.md`.

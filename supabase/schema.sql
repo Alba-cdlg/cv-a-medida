@@ -1,0 +1,8 @@
+-- CV a Medida · esquema de base de datos
+-- Lo va completando el equipo de agentes (ver docs/PLAN.md). Cada tabla nueva:
+--   · user_id uuid not null default auth.uid() references auth.users (id) on delete cascade
+--   · checks de longitud iguales a los límites de src/lib/validation.ts
+--   · enable row level security + una política por operación limitada a auth.uid()
+-- Para aplicarlo: Supabase › SQL Editor › New query › pega el archivo entero › Run.
+-- Escríbelo para que se pueda ejecutar varias veces (create ... if not exists,
+-- drop policy if exists antes de cada create policy).

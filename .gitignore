@@ -1,0 +1,21 @@
+# dependencias
+/node_modules
+
+# Next.js
+/.next/
+/out/
+*.tsbuildinfo
+
+# variables de entorno (¡nunca al repositorio!)
+.env
+.env*.local
+
+# Vercel
+.vercel
+
+# sistema
+.DS_Store
+npm-debug.log*
+
+# configuración local de Claude Code
+.claude/settings.local.json
