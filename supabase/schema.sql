@@ -155,3 +155,109 @@ drop policy if exists "elementos: borrar los propios" on public.elementos;
 create policy "elementos: borrar los propios" on public.elementos
   for delete to authenticated
   using ((select auth.uid()) = user_id);
+
+-- ---------------------------------------------------------------------------
+-- B1 · Versiones del CV: nombre, plantilla, etiquetas elegidas, resumen propio y la
+-- lista ORDENADA de ids de elementos incluidos. Los límites coinciden con
+-- LIMITES_VERSION y PLANTILLAS de src/lib/validation.ts. Opcionales vacíos = null.
+-- ---------------------------------------------------------------------------
+
+-- Comprueba la lista de ids de elementos: como mucho 200, sin nulos y sin repetir.
+-- Admite la lista vacía porque al borrar un elemento se quita de las versiones (ver el
+-- trigger `elementos_quitar_de_versiones`); la app exige al menos uno al crear la versión.
+create or replace function public.ids_elementos_validos(ids uuid[])
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select ids is not null
+    and cardinality(ids) <= 200
+    and array_position(ids, null) is null
+    and (select count(distinct x) from unnest(ids) as x) = cardinality(ids);
+$$;
+
+-- Comprueba que todos los ids son elementos de la persona con sesión (relación
+-- versión → elementos solo hacia filas propias). Se usa en las políticas de insert/update.
+create or replace function public.elementos_son_propios(ids uuid[])
+returns boolean
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select not exists (
+    select 1 from unnest(ids) as x(id)
+    where not exists (
+      select 1 from public.elementos e
+      where e.id = x.id and e.user_id = (select auth.uid())
+    )
+  );
+$$;
+
+create table if not exists public.versiones (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  nombre text not null check (char_length(nombre) between 1 and 100),
+  plantilla text not null default 'clasica' check (plantilla in ('clasica', 'moderna', 'ats')),
+  etiquetas text[] not null default '{}' check (public.etiquetas_validas(etiquetas)),
+  resumen text check (resumen is null or char_length(resumen) between 1 and 2000),
+  elementos uuid[] not null default '{}' check (public.ids_elementos_validos(elementos)),
+  creado_en timestamptz not null default now(),
+  actualizado_en timestamptz not null default now()
+);
+
+create index if not exists versiones_user_id_idx on public.versiones (user_id);
+
+drop trigger if exists versiones_actualizado_en on public.versiones;
+create trigger versiones_actualizado_en
+  before update on public.versiones
+  for each row execute function public.poner_actualizado_en();
+
+alter table public.versiones enable row level security;
+
+drop policy if exists "versiones: ver las propias" on public.versiones;
+create policy "versiones: ver las propias" on public.versiones
+  for select to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "versiones: crear las propias" on public.versiones;
+create policy "versiones: crear las propias" on public.versiones
+  for insert to authenticated
+  with check ((select auth.uid()) = user_id and public.elementos_son_propios(elementos));
+
+drop policy if exists "versiones: modificar las propias" on public.versiones;
+create policy "versiones: modificar las propias" on public.versiones
+  for update to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id and public.elementos_son_propios(elementos));
+
+drop policy if exists "versiones: borrar las propias" on public.versiones;
+create policy "versiones: borrar las propias" on public.versiones
+  for delete to authenticated
+  using ((select auth.uid()) = user_id);
+
+-- Al borrar un elemento, se quita su id de las versiones de la misma persona (así ninguna
+-- versión apunta a elementos que ya no existen). `security definer` para que funcione
+-- también cuando el borrado viene en cascada al eliminar la cuenta; solo toca filas con el
+-- mismo user_id que el elemento borrado.
+create or replace function public.quitar_elemento_de_versiones()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  update public.versiones
+    set elementos = array_remove(elementos, old.id)
+    where user_id = old.user_id and old.id = any (elementos);
+  return old;
+end;
+$$;
+
+revoke execute on function public.quitar_elemento_de_versiones() from public, anon, authenticated;
+
+drop trigger if exists elementos_quitar_de_versiones on public.elementos;
+create trigger elementos_quitar_de_versiones
+  after delete on public.elementos
+  for each row execute function public.quitar_elemento_de_versiones();

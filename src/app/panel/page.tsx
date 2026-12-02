@@ -21,6 +21,13 @@ export default async function Panel() {
             Editar mi información
           </Link>
         </article>
+        <article className="tarjeta">
+          <h2>Versiones del CV</h2>
+          <p>Elige qué partes de tu trayectoria entran en cada CV según el puesto.</p>
+          <Link href="/versiones" className="boton boton-pequeno">
+            Ver mis versiones
+          </Link>
+        </article>
       </div>
     </section>
   );

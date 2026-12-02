@@ -322,3 +322,89 @@ export function validarFiltroEtiqueta(valor: unknown): string | null {
   if (longitud(etiqueta) > LIMITES_ELEMENTO.etiqueta) return null;
   return etiqueta;
 }
+
+// ---------------------------------------------------------------------------
+// Versiones del CV (tabla `versiones`)
+// ---------------------------------------------------------------------------
+
+/** Plantillas del CV. Iguales al `check` de `versiones.plantilla` en schema.sql. */
+export const PLANTILLAS = ["clasica", "moderna", "ats"] as const;
+export type Plantilla = (typeof PLANTILLAS)[number];
+
+/**
+ * Límites de las versiones. Iguales a los `check` de la tabla `versiones` en schema.sql
+ * (las etiquetas usan los mismos límites que las de los elementos). La base de datos admite
+ * una lista de elementos vacía (al borrar elementos se quitan de las versiones), pero al
+ * crear una versión la app pide al menos uno.
+ */
+export const LIMITES_VERSION = {
+  nombre: 100,
+  resumen: 2000,
+  etiquetas: LIMITES_ELEMENTO.etiquetas,
+  etiqueta: LIMITES_ELEMENTO.etiqueta,
+  elementosMinimo: 1,
+  elementos: 200,
+} as const;
+
+/** Datos de una versión ya validados. `elementos` son ids únicos, en el orden recibido. */
+export type DatosVersion = {
+  nombre: string;
+  plantilla: Plantilla;
+  etiquetas: string[];
+  resumen: string | null;
+  elementos: string[];
+};
+
+/** Entrada de una versión: `etiquetas` y `elementos` como llegan de `formData.getAll()`. */
+export type EntradaVersion = {
+  nombre?: unknown;
+  plantilla?: unknown;
+  etiquetas?: unknown[];
+  resumen?: unknown;
+  elementos?: unknown[];
+};
+
+export function esPlantilla(valor: unknown): valor is Plantilla {
+  return typeof valor === "string" && (PLANTILLAS as readonly string[]).includes(valor);
+}
+
+export function validarVersion(entrada: EntradaVersion): Resultado<DatosVersion> {
+  const errores: Errores = {};
+
+  const nombre = texto(entrada.nombre);
+  if (nombre === "") errores.nombre = "Escribe un nombre para la versión.";
+  else if (longitud(nombre) > LIMITES_VERSION.nombre)
+    errores.nombre = `El nombre no puede pasar de ${LIMITES_VERSION.nombre} caracteres.`;
+
+  const plantilla = texto(entrada.plantilla);
+  if (!esPlantilla(plantilla)) errores.plantilla = "Elige una plantilla de la lista.";
+
+  // Cada etiqueta llega en un valor aparte; se limpian igual que las de los elementos.
+  const etiquetas = parsearEtiquetas(
+    (entrada.etiquetas ?? []).map((e) => (typeof e === "string" ? e : "")).join(","),
+  );
+  if (etiquetas.length > LIMITES_VERSION.etiquetas)
+    errores.etiquetas = `Puedes elegir como máximo ${LIMITES_VERSION.etiquetas} etiquetas.`;
+  else if (etiquetas.some((e) => longitud(e) > LIMITES_VERSION.etiqueta))
+    errores.etiquetas = `Cada etiqueta puede tener como máximo ${LIMITES_VERSION.etiqueta} caracteres.`;
+
+  const resumen = texto(entrada.resumen);
+  if (longitud(resumen) > LIMITES_VERSION.resumen)
+    errores.resumen = `El resumen no puede pasar de ${LIMITES_VERSION.resumen} caracteres.`;
+
+  // Ids en minúsculas (como los devuelve Postgres) y sin repetir, en el orden recibido.
+  const brutos = entrada.elementos ?? [];
+  const elementos = [...new Set(brutos.filter(esUuid).map((id) => id.toLowerCase()))];
+  if (!brutos.every(esUuid))
+    errores.elementos = "Algún elemento elegido no es válido. Recarga la página y vuelve a elegirlos.";
+  else if (elementos.length < LIMITES_VERSION.elementosMinimo)
+    errores.elementos = "Elige al menos un elemento de tu trayectoria.";
+  else if (elementos.length > LIMITES_VERSION.elementos)
+    errores.elementos = `Puedes incluir como máximo ${LIMITES_VERSION.elementos} elementos.`;
+
+  if (Object.keys(errores).length > 0 || !esPlantilla(plantilla)) return { ok: false, errores };
+  return {
+    ok: true,
+    datos: { nombre, plantilla, etiquetas, resumen: resumen === "" ? null : resumen, elementos },
+  };
+}

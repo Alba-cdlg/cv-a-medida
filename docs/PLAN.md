@@ -64,7 +64,7 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
 
 ## Bloque B · Versiones del CV (sin IA)
 
-- [ ] **B1. Crear versión por etiquetas.** Tabla `versiones` con nombre, plantilla
+- [x] **B1. Crear versión por etiquetas.** Tabla `versiones` con nombre, plantilla
   (clásica / moderna / ATS), etiquetas elegidas, resumen propio y lista ordenada de ids de
   elementos incluidos. Página `/versiones`: crear una versión eligiendo etiquetas (se
   preseleccionan los elementos que las tienen) y marcar o desmarcar elementos a mano.
@@ -73,6 +73,9 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
 - [ ] **B2. Vista del CV y PDF.** `/versiones/[id]` muestra el CV con la plantilla elegida y
   un botón "Descargar PDF" que abre el diálogo de imprimir. Las tres plantillas caben en
   una página A4 con datos normales.
+  Incluye las notas de Testing en la B1: si no hay resumen propio se usa el del perfil, y en
+  `FormularioVersion` no perder lo escrito cuando un envío falla después de uno correcto
+  (la `key` del editor vuelve a "nueva").
   *Acepta si:* al imprimir solo sale el CV, sin cabecera ni botones.
 
 ## Bloque C · Inteligencia artificial

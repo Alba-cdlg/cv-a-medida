@@ -435,6 +435,61 @@ textarea {
   margin-bottom: 1rem;
 }
 
+/* Versiones: elegir etiquetas y elementos */
+.opciones-etiquetas {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+}
+
+.opciones-etiquetas li,
+.eleccion {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.opciones-etiquetas input,
+.eleccion input {
+  width: auto;
+  margin: 0.3rem 0 0;
+  flex: none;
+}
+
+.grupo-eleccion h3 {
+  font-family: var(--serif);
+  font-size: 1.05rem;
+  margin: 1rem 0 0.5rem;
+}
+
+.lista-eleccion {
+  list-style: none;
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+}
+
+.eleccion {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.eleccion label {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.eleccion .elemento-meta,
+.eleccion-etiquetas {
+  color: var(--tinta-suave);
+  font-size: 0.9rem;
+}
+
 /* Estados vacíos */
 .vacio {
   color: var(--tinta-suave);

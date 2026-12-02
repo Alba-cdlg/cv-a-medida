@@ -1,7 +1,7 @@
 // Formas de las filas que devuelve Supabase (ver supabase/schema.sql).
 // El equipo añade aquí un tipo por cada tabla nueva.
 
-import type { TipoElemento } from "@/lib/validation";
+import type { Plantilla, TipoElemento } from "@/lib/validation";
 
 /** Estado que devuelven las Server Actions de formularios. */
 export type EstadoFormulario = {
@@ -43,6 +43,22 @@ export type Elemento = {
   descripcion: string | null;
   enlace: string | null;
   etiquetas: string[];
+  creado_en: string;
+  actualizado_en: string;
+};
+
+/**
+ * Fila de la tabla `versiones`. `elementos` es la lista ordenada de ids de los elementos
+ * incluidos (todos de la misma persona). `resumen` vacío = null.
+ */
+export type Version = {
+  id: string;
+  user_id: string;
+  nombre: string;
+  plantilla: Plantilla;
+  etiquetas: string[];
+  resumen: string | null;
+  elementos: string[];
   creado_en: string;
   actualizado_en: string;
 };

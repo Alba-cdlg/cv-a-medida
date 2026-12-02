@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   LIMITES_ELEMENTO,
   LIMITES_PERFIL,
+  LIMITES_VERSION,
+  esPlantilla,
   esTipoElemento,
   esUuid,
   longitud,
@@ -13,6 +15,7 @@ import {
   validarElemento,
   validarFiltroEtiqueta,
   validarPerfil,
+  validarVersion,
 } from "./validation";
 
 describe("texto", () => {
@@ -402,5 +405,101 @@ describe("validarFiltroEtiqueta", () => {
   it("respeta el límite de longitud de una etiqueta", () => {
     expect(validarFiltroEtiqueta("a".repeat(LIMITES_ELEMENTO.etiqueta))).toBe("a".repeat(LIMITES_ELEMENTO.etiqueta));
     expect(validarFiltroEtiqueta("a".repeat(LIMITES_ELEMENTO.etiqueta + 1))).toBeNull();
+  });
+});
+
+describe("esPlantilla", () => {
+  it("acepta las tres plantillas", () => {
+    expect(esPlantilla("clasica")).toBe(true);
+    expect(esPlantilla("moderna")).toBe(true);
+    expect(esPlantilla("ats")).toBe(true);
+  });
+  it("rechaza otras", () => {
+    expect(esPlantilla("Clásica")).toBe(false);
+    expect(esPlantilla(3)).toBe(false);
+  });
+  it("rechaza la cadena vacía", () => expect(esPlantilla("")).toBe(false));
+});
+
+describe("validarVersion", () => {
+  const A = "11111111-1111-4111-8111-111111111111";
+  const B = "22222222-2222-4222-8222-222222222222";
+  const valida = {
+    nombre: "  Frontend junior ",
+    plantilla: "moderna",
+    etiquetas: ["Web", " web ", "React"],
+    resumen: "",
+    elementos: [A, B],
+  };
+
+  it("acepta una versión válida y limpia sus datos", () => {
+    expect(validarVersion(valida)).toEqual({
+      ok: true,
+      datos: {
+        nombre: "Frontend junior",
+        plantilla: "moderna",
+        etiquetas: ["Web", "React"],
+        resumen: null,
+        elementos: [A, B],
+      },
+    });
+  });
+
+  it("pasa los ids a minúsculas y quita los repetidos, en el orden recibido", () => {
+    const r = validarVersion({ ...valida, elementos: [B, A.toUpperCase(), A] });
+    expect(r.ok && r.datos.elementos).toEqual([B, A]);
+  });
+
+  it("acepta una versión sin etiquetas (elementos marcados a mano)", () => {
+    const r = validarVersion({ ...valida, etiquetas: undefined });
+    expect(r.ok && r.datos.etiquetas).toEqual([]);
+  });
+
+  it("exige nombre, plantilla válida y al menos un elemento", () => {
+    const r = validarVersion({ nombre: " ", plantilla: "rara", elementos: [] });
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(Object.keys(r.errores).sort()).toEqual(["elementos", "nombre", "plantilla"]);
+      expect(r.errores.elementos).toBe("Elige al menos un elemento de tu trayectoria.");
+    }
+  });
+
+  it("rechaza ids que no son uuid", () => {
+    const r = validarVersion({ ...valida, elementos: [A, "1; drop table"] });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errores.elementos).toMatch(/no es válido/);
+  });
+
+  it("rechaza valores de etiqueta que no son texto como si estuvieran vacíos", () => {
+    const r = validarVersion({ ...valida, etiquetas: [42, "Web"] });
+    expect(r.ok && r.datos.etiquetas).toEqual(["Web"]);
+  });
+
+  it("acepta los límites exactos y rechaza uno más", () => {
+    const ids = (n: number) =>
+      Array.from({ length: n }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+    const etiquetas = (n: number) => Array.from({ length: n }, (_, i) => `e${i}`);
+    const limite = validarVersion({
+      nombre: "n".repeat(LIMITES_VERSION.nombre),
+      plantilla: "ats",
+      etiquetas: [...etiquetas(LIMITES_VERSION.etiquetas - 1), "x".repeat(LIMITES_VERSION.etiqueta)],
+      resumen: "r".repeat(LIMITES_VERSION.resumen),
+      elementos: ids(LIMITES_VERSION.elementos),
+    });
+    expect(limite.ok).toBe(true);
+
+    const pasado = validarVersion({
+      nombre: "n".repeat(LIMITES_VERSION.nombre + 1),
+      plantilla: "ats",
+      etiquetas: etiquetas(LIMITES_VERSION.etiquetas + 1),
+      resumen: "r".repeat(LIMITES_VERSION.resumen + 1),
+      elementos: ids(LIMITES_VERSION.elementos + 1),
+    });
+    expect(pasado.ok).toBe(false);
+    if (!pasado.ok)
+      expect(Object.keys(pasado.errores).sort()).toEqual(["elementos", "etiquetas", "nombre", "resumen"]);
+
+    const etiquetaLarga = validarVersion({ ...valida, etiquetas: ["x".repeat(LIMITES_VERSION.etiqueta + 1)] });
+    expect(etiquetaLarga.ok).toBe(false);
   });
 });
