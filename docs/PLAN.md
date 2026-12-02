@@ -4,6 +4,27 @@ Tareas en orden. El orquestador toma la primera sin marcar, la reparte y la marc
 cuando Testing da `APROBADO`. Base ya hecha: login, registro, cierre de sesión, panel vacío,
 middleware y validación de acceso.
 
+## Bloque 0 · Mantenimiento de dependencias
+
+Punto de partida (2026-11-27): `npm run check` pasa; `npm audit` da 5 vulnerabilidades
+(2 críticas, 1 alta, 2 moderadas). Prohibido `npm audit fix --force`. Se mantiene la pila
+del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
+
+- [x] **00.1. Vitest parcheado.** Subir `vitest` de 3.2.7 a `^4.1.12` (corrige `vitest`,
+  `@vitest/mocker` y `tinypool`). Adaptar configuración o tests si la v4 lo exige.
+  *Acepta si:* `npm run check` pasa con los mismos tests y `npm audit` ya no muestra
+  vitest, `@vitest/mocker` ni `tinypool`.
+
+- [x] **00.2. postcss parcheado sin salir de Next 15.** Añadir en `package.json` un
+  `overrides` que fuerce `postcss` ≥ 8.5.34 (Next 15.5.x trae 8.4.31). `next` sigue en 15.5.x.
+  *Acepta si:* `npm ls postcss` solo muestra versiones parcheadas, `npm run check` pasa y
+  `npm audit` da 0 vulnerabilidades.
+
+- [ ] **00.3. Supabase al día.** Subir `@supabase/ssr` a `^0.12` y `@supabase/supabase-js`
+  a la última 2.x, adaptando `src/lib/supabase/` y el middleware si cambia la API.
+  *Acepta si:* `npm run check` pasa, `npm audit` sigue en 0 y el login, el registro, el
+  cierre de sesión y la protección de `/panel` siguen funcionando igual.
+
 ## Bloque A · Mi información (sin IA)
 
 - [ ] **A1. Perfil.** Tabla `perfiles` (una fila por persona): nombre, titular, correo de
