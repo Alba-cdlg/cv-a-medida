@@ -25,7 +25,7 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
   *Acepta si:* `npm run check` pasa, `npm audit` sigue en 0 y el login, el registro, el
   cierre de sesión y la protección de `/panel` siguen funcionando igual.
 
-- [ ] **00.4. Middleware y versión de Node.** (Detectado al revisar la 00.3; ya pasaba antes.)
+- [x] **00.4. Middleware y versión de Node.** (Detectado al revisar la 00.3; ya pasaba antes.)
   - En las redirecciones de `src/middleware.ts`, copiar a la respuesta de redirección las
     cookies renovadas por Supabase y las cabeceras anti-caché recibidas en `setAll`.
   - Conservar esas cabeceras aunque `setAll` se llame más de una vez en la misma petición
