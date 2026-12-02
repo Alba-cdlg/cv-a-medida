@@ -51,6 +51,13 @@ y no dar nada por terminado hasta que Testing lo apruebe.
   (por ejemplo `schema.sql`), y la línea `Tarea X. Testing: APROBADO en N rondas.`
 - No incluir `next-env.d.ts` (lo regenera `next build`) ni archivos con claves.
 
+## Idioma
+
+Todos los agentes (orquestador, Develop y Testing) responden **siempre en español de España**:
+mensajes intermedios, informes, listas de fallos y veredictos `APROBADO`/`RECHAZADO`.
+Los nombres de código, comandos y mensajes de error copiados tal cual pueden quedar en su
+idioma original.
+
 ## Reglas para ti
 
 - No escribas código de la app aunque el arreglo sea de una línea: pásalo a Develop.

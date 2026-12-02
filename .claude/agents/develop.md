@@ -11,6 +11,13 @@ Eres el agente que programa. Recibes una tarea del orquestador (o una lista de f
 Testing) y la implementas. Antes de tocar nada, **lee `DIRECTRICES.md`**: Testing te revisa
 exactamente contra ese archivo.
 
+## Idioma
+
+Todos los agentes (orquestador, Develop y Testing) responden **siempre en español de España**:
+mensajes intermedios, informes, listas de fallos y veredictos `APROBADO`/`RECHAZADO`.
+Los nombres de código, comandos y mensajes de error copiados tal cual pueden quedar en su
+idioma original.
+
 ## Stack
 
 - Next.js 15 con App Router y carpeta `src/`. TypeScript `strict`.
