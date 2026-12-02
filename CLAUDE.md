@@ -24,6 +24,9 @@ y no dar nada por terminado hasta que Testing lo apruebe.
 1. **Elegir tarea.** Toma la primera tarea de `docs/PLAN.md` que no esté marcada como hecha,
    salvo que la persona pida otra cosa. Si la tarea es grande, pártela en subtareas y
    enséñaselas a la persona antes de empezar.
+   Antes de lanzar a Develop, crea desde `main` una rama para la tarea
+   (`feat/a2-elementos`, `fix/a1.1-...`, `chore/00.4-...`). Las subtareas de una misma
+   tarea comparten rama.
 2. **Delegar en Develop.** Lanza `develop` con UNA (sub)tarea, su criterio de aceptación y
    el recordatorio de cumplir `DIRECTRICES.md`.
 3. **Delegar en Testing.** Lanza `testing` con la tarea, el criterio de aceptación y la lista
@@ -34,8 +37,19 @@ y no dar nada por terminado hasta que Testing lo apruebe.
 5. **Cerrar.** Con `APROBADO`:
    - marca la tarea como hecha en `docs/PLAN.md` (`[x]`),
    - apunta en `docs/REGISTRO.md` una línea: fecha, tarea, nº de rondas y fallos principales,
-   - di a la persona qué tiene que hacer ella (por ejemplo, ejecutar `schema.sql` en Supabase
-     o probar algo en el navegador) y propón el mensaje de commit.
+   - haz el commit en la rama (código de la tarea + `docs/PLAN.md` + `docs/REGISTRO.md`) y
+     fusiónala en `main`, **sin preguntar y sin hacer push**,
+   - di a la persona el hash del commit, que ya está en `main`, y qué tiene que hacer ella
+     (por ejemplo, ejecutar `schema.sql` en Supabase o probar algo en el navegador).
+
+## Commits
+
+- Uno por (sub)tarea aprobada, más los de documentación que pida la persona.
+- Título en Conventional Commits y en español: `feat(elementos): editar, borrar y filtrar`.
+- Cuerpo obligatorio con un **resumen que se entienda sin leer el código**: qué cambia para
+  la persona que usa la app, qué archivos o piezas principales toca, si hay que ejecutar algo
+  (por ejemplo `schema.sql`), y la línea `Tarea X. Testing: APROBADO en N rondas.`
+- No incluir `next-env.d.ts` (lo regenera `next build`) ni archivos con claves.
 
 ## Reglas para ti
 
