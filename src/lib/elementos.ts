@@ -1,7 +1,7 @@
 // Presentación de los elementos de la trayectoria. Funciones puras: sin Supabase ni Next.
 
 import type { Elemento } from "@/lib/tipos";
-import { TIPOS_ELEMENTO, type TipoElemento } from "@/lib/validation";
+import { TIPOS_ELEMENTO, type DatosElemento, type TipoElemento } from "@/lib/validation";
 
 /** Nombre de cada tipo en singular (para el formulario) y en plural (para los grupos). */
 export const NOMBRES_TIPO: Record<TipoElemento, { singular: string; plural: string }> = {
@@ -69,4 +69,57 @@ export function formatearPeriodo(inicio: string | null, fin: string | null): str
   if (fin === null) return `${desde} – actualidad`;
   const hasta = formatearMes(fin);
   return desde === hasta ? desde : `${desde} – ${hasta}`;
+}
+
+/** Clave para comparar etiquetas sin distinguir mayúsculas (igual que `parsearEtiquetas`). */
+const claveEtiqueta = (etiqueta: string) => etiqueta.toLowerCase();
+
+/**
+ * Etiquetas que usa la persona, sin repetir (sin distinguir mayúsculas) y en orden
+ * alfabético. Si una etiqueta aparece escrita de varias formas ("IA" e "ia"), se queda con
+ * la que lleva mayúsculas, para que el resultado no dependa del orden de entrada.
+ */
+export function etiquetasDisponibles(elementos: Pick<Elemento, "etiquetas">[]): string[] {
+  const ordenadas = elementos
+    .flatMap((e) => e.etiquetas)
+    .sort((a, b) => a.localeCompare(b, "es", { sensitivity: "base" }) || b.localeCompare(a, "es"));
+  const vistas = new Set<string>();
+  return ordenadas.filter((etiqueta) => {
+    const clave = claveEtiqueta(etiqueta);
+    if (vistas.has(clave)) return false;
+    vistas.add(clave);
+    return true;
+  });
+}
+
+/**
+ * Deja solo los elementos que tienen la etiqueta indicada (sin distinguir mayúsculas),
+ * en el mismo orden en que llegan. Sin etiqueta (`null` o vacía) devuelve todos.
+ */
+export function filtrarPorEtiqueta<T extends Pick<Elemento, "etiquetas">>(
+  elementos: T[],
+  etiqueta: string | null,
+): T[] {
+  if (etiqueta === null || etiqueta === "") return [...elementos];
+  const buscada = claveEtiqueta(etiqueta);
+  return elementos.filter((e) => e.etiquetas.some((x) => claveEtiqueta(x) === buscada));
+}
+
+/**
+ * Valores de texto para rellenar el formulario de un elemento a partir de sus datos
+ * guardados: fechas como `AAAA-MM` (lo que espera `<input type="month">`), etiquetas
+ * separadas por comas y los campos vacíos (`null`) como "".
+ */
+export function valoresFormularioElemento(datos: DatosElemento): Record<keyof DatosElemento, string> {
+  const mes = (fecha: string | null) => (fecha === null ? "" : fecha.slice(0, 7));
+  return {
+    tipo: datos.tipo,
+    titulo: datos.titulo,
+    entidad: datos.entidad ?? "",
+    fecha_inicio: mes(datos.fecha_inicio),
+    fecha_fin: mes(datos.fecha_fin),
+    descripcion: datos.descripcion ?? "",
+    enlace: datos.enlace ?? "",
+    etiquetas: datos.etiquetas.join(", "),
+  };
 }

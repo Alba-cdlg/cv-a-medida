@@ -8,6 +8,20 @@
 -- drop policy if exists antes de cada create policy).
 
 -- ---------------------------------------------------------------------------
+-- Común · `actualizado_en` se pone a la hora actual en cada update (trigger por tabla).
+-- ---------------------------------------------------------------------------
+create or replace function public.poner_actualizado_en()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.actualizado_en := now();
+  return new;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- A1 · Perfil: una fila por persona con sus datos de contacto y su resumen.
 -- Los límites coinciden con LIMITES_PERFIL de src/lib/validation.ts.
 -- Los campos opcionales vacíos se guardan como null.
@@ -29,6 +43,11 @@ create table if not exists public.perfiles (
   creado_en timestamptz not null default now(),
   actualizado_en timestamptz not null default now()
 );
+
+drop trigger if exists perfiles_actualizado_en on public.perfiles;
+create trigger perfiles_actualizado_en
+  before update on public.perfiles
+  for each row execute function public.poner_actualizado_en();
 
 alter table public.perfiles enable row level security;
 
@@ -108,6 +127,11 @@ create table if not exists public.elementos (
 -- Listado de cada persona y filtro por etiqueta (etiquetas @> array['IA']).
 create index if not exists elementos_user_id_idx on public.elementos (user_id);
 create index if not exists elementos_etiquetas_idx on public.elementos using gin (etiquetas);
+
+drop trigger if exists elementos_actualizado_en on public.elementos;
+create trigger elementos_actualizado_en
+  before update on public.elementos
+  for each row execute function public.poner_actualizado_en();
 
 alter table public.elementos enable row level security;
 

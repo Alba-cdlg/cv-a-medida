@@ -11,6 +11,7 @@ import {
   texto,
   validarAcceso,
   validarElemento,
+  validarFiltroEtiqueta,
   validarPerfil,
 } from "./validation";
 
@@ -32,6 +33,12 @@ describe("esUuid", () => {
   it("rechaza texto cualquiera", () => expect(esUuid("123")).toBe(false));
   it("rechaza un uuid con caracteres de más", () =>
     expect(esUuid("3f2b8c1e-9a4d-4e6f-8b2a-1c3d5e7f9a0b'; drop table")).toBe(false));
+  it("acepta mayúsculas y rechaza vacío, null o un carácter de menos", () => {
+    expect(esUuid("3F2B8C1E-9A4D-4E6F-8B2A-1C3D5E7F9A0B")).toBe(true);
+    expect(esUuid("")).toBe(false);
+    expect(esUuid(null)).toBe(false);
+    expect(esUuid("3f2b8c1e-9a4d-4e6f-8b2a-1c3d5e7f9a0")).toBe(false);
+  });
 });
 
 describe("validarAcceso", () => {
@@ -375,5 +382,25 @@ describe("validarElemento", () => {
     const repetidas = Array.from({ length: LIMITES_ELEMENTO.etiquetas + 5 }, () => "IA").join(",");
     const r = validarElemento({ ...curso, etiquetas: repetidas });
     expect(r.ok && r.datos.etiquetas).toEqual(["IA"]);
+  });
+});
+
+describe("validarFiltroEtiqueta", () => {
+  it("devuelve la etiqueta limpia", () => {
+    expect(validarFiltroEtiqueta("IA")).toBe("IA");
+    expect(validarFiltroEtiqueta("  Machine   learning ")).toBe("Machine learning");
+  });
+  it("de una lista de valores usa el primero", () =>
+    expect(validarFiltroEtiqueta(["Python", "IA"])).toBe("Python"));
+  it("sin filtro o con un valor no válido devuelve null", () => {
+    expect(validarFiltroEtiqueta(undefined)).toBeNull();
+    expect(validarFiltroEtiqueta("")).toBeNull();
+    expect(validarFiltroEtiqueta("   ")).toBeNull();
+    expect(validarFiltroEtiqueta([])).toBeNull();
+    expect(validarFiltroEtiqueta("IA, Python")).toBeNull();
+  });
+  it("respeta el límite de longitud de una etiqueta", () => {
+    expect(validarFiltroEtiqueta("a".repeat(LIMITES_ELEMENTO.etiqueta))).toBe("a".repeat(LIMITES_ELEMENTO.etiqueta));
+    expect(validarFiltroEtiqueta("a".repeat(LIMITES_ELEMENTO.etiqueta + 1))).toBeNull();
   });
 });

@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { agruparElementos, compararElementos, formatearMes, formatearPeriodo } from "./elementos";
+import {
+  agruparElementos,
+  compararElementos,
+  etiquetasDisponibles,
+  filtrarPorEtiqueta,
+  formatearMes,
+  formatearPeriodo,
+  valoresFormularioElemento,
+} from "./elementos";
 import type { TipoElemento } from "./validation";
 
 type Prueba = {
@@ -93,4 +101,138 @@ describe("formatearPeriodo", () => {
   it("si empieza y acaba el mismo mes, muestra solo ese mes", () =>
     expect(formatearPeriodo("2021-05-01", "2021-05-01")).toBe("mayo 2021"));
   it("sin fechas devuelve vacío", () => expect(formatearPeriodo(null, null)).toBe(""));
+});
+
+const conEtiquetas = (titulo: string, etiquetas: string[]) => ({ titulo, etiquetas });
+
+describe("etiquetasDisponibles", () => {
+  it("junta las etiquetas sin repetir y en orden alfabético", () =>
+    expect(
+      etiquetasDisponibles([
+        conEtiquetas("a", ["Python", "IA"]),
+        conEtiquetas("b", ["Árbol", "IA", "Docker"]),
+      ]),
+    ).toEqual(["Árbol", "Docker", "IA", "Python"]));
+
+  it("trata como la misma las que solo cambian en mayúsculas, sin depender del orden", () => {
+    const esperado = ["IA", "Python"];
+    expect(etiquetasDisponibles([conEtiquetas("a", ["ia", "Python"]), conEtiquetas("b", ["IA"])])).toEqual(esperado);
+    expect(etiquetasDisponibles([conEtiquetas("b", ["IA"]), conEtiquetas("a", ["Python", "ia"])])).toEqual(esperado);
+  });
+
+  it("sin elementos o sin etiquetas devuelve una lista vacía", () => {
+    expect(etiquetasDisponibles([])).toEqual([]);
+    expect(etiquetasDisponibles([conEtiquetas("a", []), conEtiquetas("b", [])])).toEqual([]);
+  });
+
+  it("no modifica las listas originales", () => {
+    const elementos = [conEtiquetas("a", ["Zeta", "Alfa"])];
+    etiquetasDisponibles(elementos);
+    expect(elementos[0].etiquetas).toEqual(["Zeta", "Alfa"]);
+  });
+});
+
+describe("filtrarPorEtiqueta", () => {
+  const lista = [
+    conEtiquetas("curso IA", ["IA", "Python"]),
+    conEtiquetas("web", ["JavaScript"]),
+    conEtiquetas("tesis", ["ia aplicada", "ia"]),
+  ];
+
+  it("deja solo los que tienen la etiqueta, sin distinguir mayúsculas y en el mismo orden", () => {
+    expect(filtrarPorEtiqueta(lista, "IA").map((e) => e.titulo)).toEqual(["curso IA", "tesis"]);
+    expect(filtrarPorEtiqueta(lista, "python").map((e) => e.titulo)).toEqual(["curso IA"]);
+  });
+
+  it("la etiqueta tiene que coincidir entera, no basta con una parte", () =>
+    expect(filtrarPorEtiqueta(lista, "Java")).toEqual([]));
+
+  it("sin coincidencias devuelve una lista vacía", () =>
+    expect(filtrarPorEtiqueta(lista, "Rust")).toEqual([]));
+
+  it("sin etiqueta (null o vacía) devuelve todos", () => {
+    expect(filtrarPorEtiqueta(lista, null)).toEqual(lista);
+    expect(filtrarPorEtiqueta(lista, "")).toEqual(lista);
+    expect(filtrarPorEtiqueta([], "IA")).toEqual([]);
+  });
+
+  it("filtrar y después agrupar mantiene el agrupado y el orden", () => {
+    const grupos = agruparElementos(
+      filtrarPorEtiqueta(
+        [
+          { ...el("antiguo", "curso", "2019-01-01", "2019-03-01"), etiquetas: ["IA"] },
+          { ...el("sin IA", "curso", "2024-01-01", null), etiquetas: ["Python"] },
+          { ...el("reciente", "curso", "2023-01-01", "2023-05-01"), etiquetas: ["ia"] },
+          { ...el("trabajo", "experiencia", "2022-01-01", null), etiquetas: ["IA"] },
+        ],
+        "IA",
+      ),
+    );
+    expect(grupos.map((g) => [g.tipo, g.elementos.map((e) => e.titulo)])).toEqual([
+      ["experiencia", ["trabajo"]],
+      ["curso", ["reciente", "antiguo"]],
+    ]);
+  });
+});
+
+describe("valoresFormularioElemento", () => {
+  it("convierte los datos guardados en valores de formulario", () =>
+    expect(
+      valoresFormularioElemento({
+        tipo: "curso",
+        titulo: "IA aplicada",
+        entidad: "Coursera",
+        fecha_inicio: "2023-09-01",
+        fecha_fin: "2024-01-01",
+        descripcion: "Redes neuronales",
+        enlace: "https://ejemplo.com/certificado",
+        etiquetas: ["IA", "Python"],
+      }),
+    ).toEqual({
+      tipo: "curso",
+      titulo: "IA aplicada",
+      entidad: "Coursera",
+      fecha_inicio: "2023-09",
+      fecha_fin: "2024-01",
+      descripcion: "Redes neuronales",
+      enlace: "https://ejemplo.com/certificado",
+      etiquetas: "IA, Python",
+    }));
+
+  it("los campos vacíos (null) y sin etiquetas quedan como texto vacío", () =>
+    expect(
+      valoresFormularioElemento({
+        tipo: "aptitud",
+        titulo: "Inglés C1",
+        entidad: null,
+        fecha_inicio: null,
+        fecha_fin: null,
+        descripcion: null,
+        enlace: null,
+        etiquetas: [],
+      }),
+    ).toEqual({
+      tipo: "aptitud",
+      titulo: "Inglés C1",
+      entidad: "",
+      fecha_inicio: "",
+      fecha_fin: "",
+      descripcion: "",
+      enlace: "",
+      etiquetas: "",
+    }));
+
+  it("con inicio y sin fin (actualidad), la fecha de fin queda vacía", () => {
+    const valores = valoresFormularioElemento({
+      tipo: "experiencia",
+      titulo: "Programadora",
+      entidad: null,
+      fecha_inicio: "1900-01-01",
+      fecha_fin: null,
+      descripcion: null,
+      enlace: null,
+      etiquetas: ["IA"],
+    });
+    expect([valores.fecha_inicio, valores.fecha_fin, valores.etiquetas]).toEqual(["1900-01", "", "IA"]);
+  });
 });

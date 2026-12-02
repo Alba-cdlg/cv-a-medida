@@ -84,6 +84,21 @@ describe("middleware: redirecciones", () => {
     expect(destino(respuesta)).toBeNull();
   });
 
+  it("sin sesión, editar o borrar un elemento (/informacion/elementos/...) redirige a /login", async () => {
+    for (const ruta of [
+      "/informacion/elementos/3f2b8c1e-9a4d-4e6f-8b2a-1c3d5e7f9a0b",
+      "/informacion/elementos/3f2b8c1e-9a4d-4e6f-8b2a-1c3d5e7f9a0b/borrar",
+    ]) {
+      expect(destino(await middleware(peticion(ruta)))).toBe("/login");
+    }
+  });
+
+  it("con sesión, la página de editar un elemento se muestra sin redirigir", async () => {
+    simulacion.usuario = { id: "u1" };
+    const respuesta = await middleware(peticion("/informacion/elementos/3f2b8c1e-9a4d-4e6f-8b2a-1c3d5e7f9a0b"));
+    expect(destino(respuesta)).toBeNull();
+  });
+
   it("sin sesión, una ruta que solo empieza igual (/informacionx) no se trata como privada", async () => {
     const respuesta = await middleware(peticion("/informacionx"));
     expect(destino(respuesta)).toBeNull();

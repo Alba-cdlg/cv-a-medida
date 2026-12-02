@@ -1,10 +1,29 @@
+import Link from "next/link";
 import { agruparElementos, formatearPeriodo } from "@/lib/elementos";
 import type { Elemento } from "@/lib/tipos";
 
 export type ElementoListado = Omit<Elemento, "user_id" | "actualizado_en">;
 
-/** Listado de la trayectoria agrupado por tipo (componente de servidor). */
-export function ListaElementos({ elementos }: { elementos: ElementoListado[] }) {
+/**
+ * Listado de la trayectoria agrupado por tipo (componente de servidor). `filtro` es la
+ * etiqueta por la que ya se ha filtrado la lista, solo para explicar el estado vacío.
+ */
+export function ListaElementos({
+  elementos,
+  filtro = null,
+}: {
+  elementos: ElementoListado[];
+  filtro?: string | null;
+}) {
+  if (elementos.length === 0 && filtro !== null) {
+    return (
+      <p className="vacio">
+        Ningún elemento de tu trayectoria tiene la etiqueta «{filtro}». Elige otra etiqueta o{" "}
+        <Link href="/informacion">quita el filtro</Link> para verlo todo.
+      </p>
+    );
+  }
+
   if (elementos.length === 0) {
     return (
       <p className="vacio">
@@ -50,6 +69,18 @@ export function ListaElementos({ elementos }: { elementos: ElementoListado[] }) 
                       ))}
                     </ul>
                   )}
+                  <p className="elemento-acciones">
+                    <Link href={`/informacion/elementos/${e.id}`} aria-label={`Editar «${e.titulo}»`}>
+                      Editar
+                    </Link>
+                    <Link
+                      href={`/informacion/elementos/${e.id}/borrar`}
+                      className="peligro"
+                      aria-label={`Borrar «${e.titulo}»`}
+                    >
+                      Borrar
+                    </Link>
+                  </p>
                 </li>
               );
             })}

@@ -308,3 +308,17 @@ export function validarElemento(entrada: EntradaElemento): Resultado<DatosElemen
     },
   };
 }
+
+/**
+ * Lee la etiqueta del filtro del listado (parámetro `?etiqueta=` de la URL). Acepta el valor
+ * tal cual llega de `searchParams` (texto, lista o nada; de una lista usa el primero).
+ * Devuelve la etiqueta limpia como la guarda `parsearEtiquetas`, o `null` si no hay filtro
+ * válido: vacía, con comas o más larga que una etiqueta guardada.
+ */
+export function validarFiltroEtiqueta(valor: unknown): string | null {
+  const bruto = Array.isArray(valor) ? valor[0] : valor;
+  const etiqueta = texto(bruto).replace(/\s+/g, " ");
+  if (etiqueta === "" || etiqueta.includes(",")) return null;
+  if (longitud(etiqueta) > LIMITES_ELEMENTO.etiqueta) return null;
+  return etiqueta;
+}

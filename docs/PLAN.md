@@ -50,7 +50,7 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
   *Acepta si:* un resumen de exactamente 2000 caracteres con varios párrafos se guarda sin
   error, se guarda con `\n`, y hay tests que lo cubren.
 
-- [ ] **A2. Elementos de la trayectoria.** Tabla `elementos` con tipo (experiencia,
+- [x] **A2. Elementos de la trayectoria.** Tabla `elementos` con tipo (experiencia,
   formación, curso, proyecto, aptitud), título, entidad, fecha de inicio y fin (fin vacía =
   actualidad), descripción, enlace y **etiquetas** (lista de textos libres).
   En `/informacion`: añadir, editar y borrar; listado agrupado por tipo y ordenado por fecha;
@@ -58,7 +58,7 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
   *Acepta si:* puedo crear un curso con etiquetas "IA" y "Python" y filtrarlo por "IA".
   - [x] **A2a.** Tabla `elementos` con RLS, alta en `/informacion` y listado agrupado por tipo
     y ordenado por fecha, con sus etiquetas.
-  - [ ] **A2b.** Editar y borrar elementos y filtro por etiqueta. Incluye las notas de Testing
+  - [x] **A2b.** Editar y borrar elementos y filtro por etiqueta. Incluye las notas de Testing
     en la A2a: actualizar `actualizado_en` al modificar (también en `perfiles`) y que el aviso
     de éxito lo anuncien los lectores de pantalla.
 

@@ -72,49 +72,52 @@ export function FormularioPerfil({ inicial }: { inicial: Record<string, string> 
   const errorResumen = estado.errores?.resumen;
 
   return (
-    // `key` vuelve a montar el formulario con los valores devueltos tras cada envío.
-    <form action={enviar} className="tarjeta formulario" noValidate key={JSON.stringify(valores)}>
-      {estado.error && (
-        <p role="alert" className="aviso aviso-error">
-          {estado.error}
-        </p>
-      )}
-      {estado.mensaje && (
-        <p role="status" className="aviso aviso-ok">
-          {estado.mensaje}
-        </p>
-      )}
-
-      <div className="fila-campos">{DATOS.map(campo)}</div>
-
-      <div className="campo">
-        <label htmlFor="resumen">Resumen profesional</label>
-        <textarea
-          id="resumen"
-          name="resumen"
-          rows={6}
-          maxLength={LIMITES_PERFIL.resumen}
-          defaultValue={valores.resumen ?? ""}
-          aria-invalid={Boolean(errorResumen)}
-          aria-describedby={errorResumen ? "resumen-error" : undefined}
-        />
-        {errorResumen && (
-          <p id="resumen-error" role="alert" className="error-campo">
-            {errorResumen}
+    <>
+      {/* Región de estado siempre montada y fuera del formulario (que se vuelve a montar),
+          para que los lectores de pantalla anuncien el mensaje. Se vacía mientras se envía
+          para que un mismo mensaje repetido se anuncie otra vez. */}
+      <div role="status" className="region-estado">
+        {!enviando && estado.mensaje && <p className="aviso aviso-ok">{estado.mensaje}</p>}
+      </div>
+      {/* `key` vuelve a montar el formulario con los valores devueltos tras cada envío. */}
+      <form action={enviar} className="tarjeta formulario" noValidate key={JSON.stringify(valores)}>
+        {estado.error && (
+          <p role="alert" className="aviso aviso-error">
+            {estado.error}
           </p>
         )}
-      </div>
 
-      <fieldset className="grupo-campos">
-        <legend>Enlaces</legend>
-        <div className="fila-campos">{ENLACES.map(campo)}</div>
-      </fieldset>
+        <div className="fila-campos">{DATOS.map(campo)}</div>
 
-      <div>
-        <button type="submit" className="boton" disabled={enviando}>
-          {enviando ? "Guardando…" : "Guardar perfil"}
-        </button>
-      </div>
-    </form>
+        <div className="campo">
+          <label htmlFor="resumen">Resumen profesional</label>
+          <textarea
+            id="resumen"
+            name="resumen"
+            rows={6}
+            maxLength={LIMITES_PERFIL.resumen}
+            defaultValue={valores.resumen ?? ""}
+            aria-invalid={Boolean(errorResumen)}
+            aria-describedby={errorResumen ? "resumen-error" : undefined}
+          />
+          {errorResumen && (
+            <p id="resumen-error" role="alert" className="error-campo">
+              {errorResumen}
+            </p>
+          )}
+        </div>
+
+        <fieldset className="grupo-campos">
+          <legend>Enlaces</legend>
+          <div className="fila-campos">{ENLACES.map(campo)}</div>
+        </fieldset>
+
+        <div>
+          <button type="submit" className="boton" disabled={enviando}>
+            {enviando ? "Guardando…" : "Guardar perfil"}
+          </button>
+        </div>
+      </form>
+    </>
   );
 }
