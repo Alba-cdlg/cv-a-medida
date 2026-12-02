@@ -9,9 +9,13 @@ export const LIMITES = {
 export type Errores = Record<string, string>;
 export type Resultado<T> = { ok: true; datos: T } | { ok: false; errores: Errores };
 
-/** Convierte un valor de FormData (string, File o null) en texto sin espacios sobrantes. */
+/**
+ * Convierte un valor de FormData (string, File o null) en texto sin espacios sobrantes.
+ * Los saltos de línea `\r\n` y `\r` (como los envía un `<textarea>`) se dejan en `\n`,
+ * para que la longitud validada coincida con la que cuenta el navegador y con la guardada.
+ */
 export function texto(valor: unknown): string {
-  return typeof valor === "string" ? valor.trim() : "";
+  return typeof valor === "string" ? valor.replace(/\r\n?/g, "\n").trim() : "";
 }
 
 const PATRON_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

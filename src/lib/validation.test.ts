@@ -16,6 +16,9 @@ describe("texto", () => {
     expect(texto(42)).toBe("");
   });
   it("una cadena solo de espacios queda vacía", () => expect(texto("   ")).toBe(""));
+  it("convierte los saltos \\r\\n y \\r sueltos en \\n", () =>
+    expect(texto("uno\r\ndos\rtres\n\ncuatro")).toBe("uno\ndos\ntres\n\ncuatro"));
+  it("un texto solo de saltos de línea queda vacío", () => expect(texto("\r\n\r\n")).toBe(""));
 });
 
 describe("esUuid", () => {
@@ -169,6 +172,30 @@ describe("validarPerfil", () => {
     const justo = "a".repeat(LIMITES_PERFIL.correo - dominio.length) + dominio;
     expect(validarPerfil({ nombre: "Ana", correo_contacto: justo }).ok).toBe(true);
     expect(validarPerfil({ nombre: "Ana", correo_contacto: "a" + justo }).ok).toBe(false);
+  });
+
+  it("resumen con párrafos: 2000 caracteres con \\r\\n se acepta y se guarda con \\n", () => {
+    // Cuatro párrafos separados por "\r\n\r\n": 3 separadores × 2 saltos = 6 caracteres tras normalizar.
+    const parrafo = "a".repeat(500);
+    const ultimo = "a".repeat(LIMITES_PERFIL.resumen - 6 - 3 * 500);
+    const enviado = [parrafo, parrafo, parrafo, ultimo].join("\r\n\r\n");
+    expect(enviado.length).toBe(LIMITES_PERFIL.resumen + 6); // lo que llega del formulario
+    const r = validarPerfil({ nombre: "Ana", resumen: enviado });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.datos.resumen).toBe([parrafo, parrafo, parrafo, ultimo].join("\n\n"));
+      expect(longitud(r.datos.resumen ?? "")).toBe(LIMITES_PERFIL.resumen);
+      expect(r.datos.resumen).not.toContain("\r");
+    }
+  });
+
+  it("resumen con párrafos: 2001 caracteres (contando \\r\\n como uno) se rechaza", () => {
+    const parrafo = "a".repeat(500);
+    const ultimo = "a".repeat(LIMITES_PERFIL.resumen - 6 - 3 * 500 + 1);
+    const enviado = [parrafo, parrafo, parrafo, ultimo].join("\r\n\r\n");
+    const r = validarPerfil({ nombre: "Ana", resumen: enviado });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(Object.keys(r.errores)).toEqual(["resumen"]);
   });
 
   it("ignora valores que no son texto (por ejemplo, un archivo)", () =>

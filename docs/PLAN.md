@@ -42,6 +42,14 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
   Página `/informacion` con formulario para verlo y editarlo.
   *Acepta si:* guardo, recargo y los datos siguen ahí; otra cuenta no los ve.
 
+- [x] **A1.1. Saltos de línea en el resumen.** (Detectado por Testing al revisar la A1.)
+  El navegador cuenta cada salto de línea como 1 carácter para `maxLength`, pero llega al
+  servidor como `\r\n` (2). Normalizar `\r\n` a `\n` en los textos del perfil antes de
+  validar y guardar, para que un resumen que el formulario deja enviar no lo rechace el
+  servidor por largo.
+  *Acepta si:* un resumen de exactamente 2000 caracteres con varios párrafos se guarda sin
+  error, se guarda con `\n`, y hay tests que lo cubren.
+
 - [ ] **A2. Elementos de la trayectoria.** Tabla `elementos` con tipo (experiencia,
   formación, curso, proyecto, aptitud), título, entidad, fecha de inicio y fin (fin vacía =
   actualidad), descripción, enlace y **etiquetas** (lista de textos libres).
