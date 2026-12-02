@@ -9,6 +9,7 @@ import {
   SIN_AJUSTES,
   alternarElemento,
   calcularSeleccion,
+  claveEditorVersion,
   contarElementos,
   type AjustesSeleccion,
 } from "@/lib/versiones";
@@ -32,6 +33,15 @@ type Props = { grupos: GrupoParaElegir[]; etiquetas: string[] };
  */
 export function FormularioVersion(props: Props) {
   const [estado, enviar, enviando] = useActionState<EstadoFormulario, FormData>(crearVersion, {});
+  // La clave del editor solo cambia cuando se crea una versión. Se recalcula al llegar un
+  // estado nuevo (patrón de React para ajustar el estado a partir de otro valor), así un
+  // fallo posterior a un envío correcto no vuelve a montar el editor ni borra lo escrito.
+  const [clave, setClave] = useState("nueva");
+  const [estadoVisto, setEstadoVisto] = useState(estado);
+  if (estado !== estadoVisto) {
+    setEstadoVisto(estado);
+    setClave(claveEditorVersion(clave, estado));
+  }
 
   return (
     <>
@@ -42,7 +52,7 @@ export function FormularioVersion(props: Props) {
       </div>
       {/* Tras crear una versión, el id nuevo vuelve a montar el formulario vacío. */}
       <Editor
-        key={estado.ok ? (estado.valores?.id ?? "nueva") : "nueva"}
+        key={clave}
         {...props}
         estado={estado.ok ? {} : estado}
         enviar={enviar}

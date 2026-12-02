@@ -1,7 +1,7 @@
 // Lógica de las versiones del CV. Funciones puras: sin Supabase ni Next.
 
 import { agruparElementos } from "@/lib/elementos";
-import type { Elemento } from "@/lib/tipos";
+import type { Elemento, EstadoFormulario } from "@/lib/tipos";
 import type { Plantilla } from "@/lib/validation";
 
 /** Nombre visible de cada plantilla. */
@@ -90,4 +90,14 @@ export function ordenarIncluidos(propios: Ordenable[], ids: string[]): Resultado
 /** "1 elemento", "3 elementos", "0 elementos". */
 export function contarElementos(n: number): string {
   return n === 1 ? "1 elemento" : `${n} elementos`;
+}
+
+/**
+ * Clave con la que se monta el editor de `FormularioVersion`. Solo cambia (y vacía el
+ * formulario) cuando un envío crea una versión; si un envío falla, se mantiene la clave
+ * anterior para no perder lo escrito, aunque antes hubiera un envío correcto.
+ */
+export function claveEditorVersion(claveAnterior: string, estado: EstadoFormulario): string {
+  const id = estado.valores?.id;
+  return estado.ok && id ? id : claveAnterior;
 }

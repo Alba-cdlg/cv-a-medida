@@ -82,6 +82,11 @@ export default async function PaginaVersiones() {
               <p className="elemento-meta">
                 Plantilla {NOMBRES_PLANTILLA[v.plantilla]} · {contarElementos(v.elementos.length)}
               </p>
+              <p className="elemento-acciones">
+                <Link href={`/versiones/${v.id}`}>
+                  Ver el CV y descargar el PDF<span className="sr-only"> de «{v.nombre}»</span>
+                </Link>
+              </p>
             </li>
           ))}
         </ul>

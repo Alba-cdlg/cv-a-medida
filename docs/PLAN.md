@@ -70,7 +70,7 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
   preseleccionan los elementos que las tienen) y marcar o desmarcar elementos a mano.
   *Acepta si:* creo "Frontend junior" con la etiqueta "Web" y solo aparecen esos elementos.
 
-- [ ] **B2. Vista del CV y PDF.** `/versiones/[id]` muestra el CV con la plantilla elegida y
+- [x] **B2. Vista del CV y PDF.** `/versiones/[id]` muestra el CV con la plantilla elegida y
   un botón "Descargar PDF" que abre el diálogo de imprimir. Las tres plantillas caben en
   una página A4 con datos normales.
   Incluye las notas de Testing en la B1: si no hay resumen propio se usa el del perfil, y en

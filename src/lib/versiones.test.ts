@@ -5,6 +5,7 @@ import {
   SIN_AJUSTES,
   alternarElemento,
   calcularSeleccion,
+  claveEditorVersion,
   contarElementos,
   ordenarIncluidos,
   preseleccionarElementos,
@@ -123,4 +124,21 @@ describe("contarElementos", () => {
   it("usa el singular con 1", () => expect(contarElementos(1)).toBe("1 elemento"));
   it("usa el plural con varios", () => expect(contarElementos(3)).toBe("3 elementos"));
   it("usa el plural con 0", () => expect(contarElementos(0)).toBe("0 elementos"));
+});
+
+describe("claveEditorVersion", () => {
+  it("cambia al id de la versión creada tras un envío correcto", () =>
+    expect(claveEditorVersion("nueva", { ok: true, valores: { id: ID.web } })).toBe(ID.web));
+  it("se mantiene si un envío falla después de uno correcto (no se pierde lo escrito)", () => {
+    const trasCrear = claveEditorVersion("nueva", { ok: true, valores: { id: ID.web } });
+    const trasFallo = claveEditorVersion(trasCrear, {
+      error: "Revisa los campos marcados.",
+      valores: { nombre: "Otra" },
+    });
+    expect(trasFallo).toBe(ID.web);
+  });
+  it("se mantiene si un envío correcto no trae id (caso límite)", () =>
+    expect(claveEditorVersion("nueva", { ok: true, valores: {} })).toBe("nueva"));
+  it("con el estado inicial vacío no cambia", () =>
+    expect(claveEditorVersion("nueva", {})).toBe("nueva"));
 });
