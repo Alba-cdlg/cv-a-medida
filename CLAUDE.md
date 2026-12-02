@@ -39,8 +39,8 @@ y no dar nada por terminado hasta que Testing lo apruebe.
    - apunta en `docs/REGISTRO.md` una línea: fecha, tarea, nº de rondas y fallos principales,
    - haz el commit en la rama (código de la tarea + `docs/PLAN.md` + `docs/REGISTRO.md`) y
      fusiónala en `main`, **sin preguntar y sin hacer push**,
-   - di a la persona el hash del commit, que ya está en `main`, y qué tiene que hacer ella
-     (por ejemplo, ejecutar `schema.sql` en Supabase o probar algo en el navegador).
+   - di a la persona el commit (ver «Commits») y que ya está en `main`, y qué tiene que hacer
+     ella (por ejemplo, ejecutar `schema.sql` en Supabase o probar algo en el navegador).
 
 ## Commits
 
@@ -50,6 +50,9 @@ y no dar nada por terminado hasta que Testing lo apruebe.
   la persona que usa la app, qué archivos o piezas principales toca, si hay que ejecutar algo
   (por ejemplo `schema.sql`), y la línea `Tarea X. Testing: APROBADO en N rondas.`
 - No incluir `next-env.d.ts` (lo regenera `next build`) ni archivos con claves.
+- Al informar a la persona de un commit, nunca des solo el hash: di el hash, el título del
+  commit y, en una frase, qué ha cambiado en la app (o «no cambia nada de la app» si es solo
+  documentación).
 
 ## Idioma
 
