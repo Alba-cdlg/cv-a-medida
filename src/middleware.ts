@@ -14,12 +14,15 @@ export async function middleware(request: NextRequest) {
       getAll() {
         return request.cookies.getAll();
       },
-      setAll(cookiesToSet) {
+      setAll(cookiesToSet, headers) {
         cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
         response = NextResponse.next({ request });
         cookiesToSet.forEach(({ name, value, options }) =>
           response.cookies.set(name, value, options),
         );
+        // Cabeceras anti-caché que manda @supabase/ssr (>= 0.10) al escribir cookies de sesión,
+        // para que ninguna CDN sirva la sesión de una persona a otra.
+        Object.entries(headers).forEach(([nombre, valor]) => response.headers.set(nombre, valor));
       },
     },
   });
