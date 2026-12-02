@@ -791,10 +791,14 @@ textarea {
   }
 }
 
-/* Impresión: solo sale el CV, en una hoja A4. */
+/*
+ * Impresión: solo sale el CV, en una hoja A4.
+ * Margen de página 0: así el navegador no tiene sitio para añadir fecha, título ni URL
+ * (cabeceras y pies del diálogo de imprimir). Los márgenes van dentro del propio CV.
+ */
 @page {
   size: A4;
-  margin: 12mm 14mm;
+  margin: 0;
 }
 
 @media print {
@@ -816,10 +820,15 @@ textarea {
     padding: 0;
   }
 
-  .cv {
+  /* Márgenes del papel dentro del CV. Si ocupa más de una hoja, `clone` repite el relleno
+     arriba y abajo de cada página para que ninguna empiece pegada al borde. */
+  .cv,
+  .cv-moderna {
     max-width: none;
     margin: 0;
-    padding: 0;
+    padding: 12mm 14mm;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
     border: 0;
     box-shadow: none;
     font-size: 10pt;

@@ -78,6 +78,13 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
   (la `key` del editor vuelve a "nueva").
   *Acepta si:* al imprimir solo sale el CV, sin cabecera ni botones.
 
+- [x] **B2.1. Imprimir sin fecha, título ni URL.** (Detectado por la persona al probar la B2.)
+  El navegador añade en los márgenes la fecha, el título y la URL. Usar `@page { margin: 0 }`
+  y poner los márgenes dentro del propio CV, para que no aparezcan nunca sin tocar nada en
+  el diálogo de imprimir.
+  *Acepta si:* al imprimir no salen fecha, título ni URL con las opciones por defecto del
+  navegador, el CV conserva márgenes razonables y las tres plantillas caben en una A4.
+
 ## Bloque C · Inteligencia artificial
 
 - [ ] **C1. Base de IA.** `src/lib/ia/` (env, cliente, límite diario con tabla `usos_ia`,
