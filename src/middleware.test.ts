@@ -72,6 +72,23 @@ describe("middleware: redirecciones", () => {
     expect(destino(respuesta)).toBe("/login");
   });
 
+  it("sin sesión, /informacion redirige a /login", async () => {
+    const respuesta = await middleware(peticion("/informacion"));
+    expect(respuesta.status).toBe(307);
+    expect(destino(respuesta)).toBe("/login");
+  });
+
+  it("con sesión, /informacion se muestra sin redirigir", async () => {
+    simulacion.usuario = { id: "u1" };
+    const respuesta = await middleware(peticion("/informacion"));
+    expect(destino(respuesta)).toBeNull();
+  });
+
+  it("sin sesión, una ruta que solo empieza igual (/informacionx) no se trata como privada", async () => {
+    const respuesta = await middleware(peticion("/informacionx"));
+    expect(destino(respuesta)).toBeNull();
+  });
+
   it("sin sesión, /login se muestra sin redirigir", async () => {
     const respuesta = await middleware(peticion("/login"));
     expect(destino(respuesta)).toBeNull();

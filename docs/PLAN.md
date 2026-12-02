@@ -37,7 +37,7 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
 
 ## Bloque A · Mi información (sin IA)
 
-- [ ] **A1. Perfil.** Tabla `perfiles` (una fila por persona): nombre, titular, correo de
+- [x] **A1. Perfil.** Tabla `perfiles` (una fila por persona): nombre, titular, correo de
   contacto, teléfono, ubicación, resumen, enlaces (LinkedIn, GitHub, portfolio).
   Página `/informacion` con formulario para verlo y editarlo.
   *Acepta si:* guardo, recargo y los datos siguen ahí; otra cuenta no los ve.

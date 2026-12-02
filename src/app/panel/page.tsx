@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { obtenerSesion } from "@/lib/supabase/server";
 
@@ -12,9 +13,15 @@ export default async function Panel() {
     <section>
       <h1>Tu panel</h1>
       {/* Cada tarea del PLAN añade aquí un acceso a su sección. */}
-      <p className="vacio">
-        Aquí verás un resumen de tu información, tus versiones del CV y tus candidaturas.
-      </p>
+      <div className="accesos">
+        <article className="tarjeta">
+          <h2>Mi información</h2>
+          <p>Tus datos de contacto, tu resumen y tus enlaces, guardados una sola vez.</p>
+          <Link href="/informacion" className="boton boton-pequeno">
+            Editar mi información
+          </Link>
+        </article>
+      </div>
     </section>
   );
 }

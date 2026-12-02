@@ -92,6 +92,7 @@ mark {
 
 .nav {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 1rem;
   margin: 0;
@@ -229,6 +230,25 @@ textarea {
   border-color: var(--error);
 }
 
+.ayuda-campo {
+  color: var(--tinta-suave);
+  font-size: 0.9rem;
+  margin: 0;
+}
+
+.grupo-campos {
+  border: 1px solid var(--linea);
+  border-radius: 8px;
+  padding: 1rem;
+  margin: 0;
+  min-width: 0;
+}
+
+.grupo-campos legend {
+  font-weight: 600;
+  padding: 0 0.35rem;
+}
+
 .error-campo {
   color: var(--error);
   font-size: 0.9rem;
@@ -293,6 +313,22 @@ textarea {
   padding-left: 1.25rem;
   display: grid;
   gap: 0.6rem;
+  color: var(--tinta-suave);
+}
+
+/* Panel */
+.accesos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 1rem;
+}
+
+.accesos h2 {
+  margin: 0 0 0.5rem;
+}
+
+.accesos p {
+  margin: 0 0 0.75rem;
   color: var(--tinta-suave);
 }
 

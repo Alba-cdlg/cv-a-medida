@@ -25,6 +25,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <form action={cerrarSesion} className="nav">
                 {/* Cada tarea del PLAN añade aquí el enlace a su sección cuando exista. */}
                 <Link href="/panel">Panel</Link>
+                <Link href="/informacion">Mi información</Link>
                 <button type="submit" className="boton-texto">
                   Salir
                 </button>

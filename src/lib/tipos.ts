@@ -9,3 +9,19 @@ export type EstadoFormulario = {
   errores?: Record<string, string>;
   valores?: Record<string, string>;
 };
+
+/** Fila de la tabla `perfiles` (una por persona). Opcionales vacíos = null. */
+export type Perfil = {
+  user_id: string;
+  nombre: string;
+  titular: string | null;
+  correo_contacto: string | null;
+  telefono: string | null;
+  ubicacion: string | null;
+  resumen: string | null;
+  linkedin: string | null;
+  github: string | null;
+  portfolio: string | null;
+  creado_en: string;
+  actualizado_en: string;
+};
