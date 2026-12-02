@@ -1,6 +1,8 @@
 // Formas de las filas que devuelve Supabase (ver supabase/schema.sql).
 // El equipo añade aquí un tipo por cada tabla nueva.
 
+import type { TipoElemento } from "@/lib/validation";
+
 /** Estado que devuelven las Server Actions de formularios. */
 export type EstadoFormulario = {
   ok?: boolean;
@@ -22,6 +24,25 @@ export type Perfil = {
   linkedin: string | null;
   github: string | null;
   portfolio: string | null;
+  creado_en: string;
+  actualizado_en: string;
+};
+
+/**
+ * Fila de la tabla `elementos`. Las fechas son `AAAA-MM-01` (mes y año);
+ * `fecha_fin` null con `fecha_inicio` = "actualidad". Opcionales vacíos = null.
+ */
+export type Elemento = {
+  id: string;
+  user_id: string;
+  tipo: TipoElemento;
+  titulo: string;
+  entidad: string | null;
+  fecha_inicio: string | null;
+  fecha_fin: string | null;
+  descripcion: string | null;
+  enlace: string | null;
+  etiquetas: string[];
   creado_en: string;
   actualizado_en: string;
 };

@@ -163,3 +163,148 @@ export function validarPerfil(entrada: EntradaPerfil): Resultado<DatosPerfil> {
     },
   };
 }
+
+// ---------------------------------------------------------------------------
+// Elementos de la trayectoria (tabla `elementos`)
+// ---------------------------------------------------------------------------
+
+/** Tipos de elemento. Iguales al `check` de `elementos.tipo` en schema.sql. */
+export const TIPOS_ELEMENTO = ["experiencia", "formacion", "curso", "proyecto", "aptitud"] as const;
+export type TipoElemento = (typeof TIPOS_ELEMENTO)[number];
+
+/** Límites de los elementos. Iguales a los `check` de la tabla `elementos` en schema.sql. */
+export const LIMITES_ELEMENTO = {
+  titulo: 150,
+  entidad: 150,
+  descripcion: 2000,
+  enlace: 300,
+  etiquetas: 15,
+  etiqueta: 40,
+  anioMinimo: 1900,
+  anioMaximo: 2100,
+} as const;
+
+/**
+ * Datos de un elemento ya validados. Las fechas son el día 1 del mes (`AAAA-MM-01`):
+ * en un CV basta con mes y año. `fecha_fin` null con `fecha_inicio` = "actualidad".
+ */
+export type DatosElemento = {
+  tipo: TipoElemento;
+  titulo: string;
+  entidad: string | null;
+  fecha_inicio: string | null;
+  fecha_fin: string | null;
+  descripcion: string | null;
+  enlace: string | null;
+  etiquetas: string[];
+};
+
+export type EntradaElemento = Partial<Record<keyof DatosElemento, unknown>>;
+
+export function esTipoElemento(valor: unknown): valor is TipoElemento {
+  return typeof valor === "string" && (TIPOS_ELEMENTO as readonly string[]).includes(valor);
+}
+
+/**
+ * Convierte el texto del formulario ("IA, Python , ia,,") en una lista de etiquetas:
+ * separadas por comas, sin espacios en los extremos (y los interiores repetidos en uno),
+ * sin vacías y sin duplicadas sin distinguir mayúsculas (se queda la primera que aparece).
+ */
+export function parsearEtiquetas(valor: unknown): string[] {
+  const vistas = new Set<string>();
+  const etiquetas: string[] = [];
+  for (const trozo of texto(valor).split(",")) {
+    const etiqueta = trozo.replace(/\s+/g, " ").trim();
+    if (etiqueta === "") continue;
+    const clave = etiqueta.toLowerCase();
+    if (vistas.has(clave)) continue;
+    vistas.add(clave);
+    etiquetas.push(etiqueta);
+  }
+  return etiquetas;
+}
+
+/**
+ * Convierte un mes escrito como `AAAA-MM` (lo que envía `<input type="month">`) o `MM/AAAA`
+ * en la fecha `AAAA-MM-01`. Devuelve `null` si no es un mes válido dentro de los límites.
+ */
+export function parsearMes(valor: string): string | null {
+  let anio: number;
+  let mes: number;
+  const iso = /^(\d{4})-(\d{1,2})$/.exec(valor);
+  const espanol = /^(\d{1,2})\/(\d{4})$/.exec(valor);
+  if (iso) {
+    anio = Number(iso[1]);
+    mes = Number(iso[2]);
+  } else if (espanol) {
+    anio = Number(espanol[2]);
+    mes = Number(espanol[1]);
+  } else return null;
+  if (mes < 1 || mes > 12) return null;
+  if (anio < LIMITES_ELEMENTO.anioMinimo || anio > LIMITES_ELEMENTO.anioMaximo) return null;
+  return `${anio}-${String(mes).padStart(2, "0")}-01`;
+}
+
+export function validarElemento(entrada: EntradaElemento): Resultado<DatosElemento> {
+  const errores: Errores = {};
+  const opcional = (v: string) => (v === "" ? null : v);
+
+  const tipo = texto(entrada.tipo);
+  if (!esTipoElemento(tipo)) errores.tipo = "Elige un tipo de la lista.";
+
+  const titulo = texto(entrada.titulo);
+  if (titulo === "") errores.titulo = "Escribe un título.";
+  else if (longitud(titulo) > LIMITES_ELEMENTO.titulo)
+    errores.titulo = `El título no puede pasar de ${LIMITES_ELEMENTO.titulo} caracteres.`;
+
+  const entidad = texto(entrada.entidad);
+  if (longitud(entidad) > LIMITES_ELEMENTO.entidad)
+    errores.entidad = `La entidad no puede pasar de ${LIMITES_ELEMENTO.entidad} caracteres.`;
+
+  const formatoMes = `Escribe el mes como AAAA-MM (por ejemplo 2023-09), entre ${LIMITES_ELEMENTO.anioMinimo} y ${LIMITES_ELEMENTO.anioMaximo}.`;
+  const inicioTexto = texto(entrada.fecha_inicio);
+  const finTexto = texto(entrada.fecha_fin);
+  const fechaInicio = inicioTexto === "" ? null : parsearMes(inicioTexto);
+  const fechaFin = finTexto === "" ? null : parsearMes(finTexto);
+  if (inicioTexto !== "" && fechaInicio === null) errores.fecha_inicio = formatoMes;
+  if (finTexto !== "" && fechaFin === null) errores.fecha_fin = formatoMes;
+  else if (fechaFin !== null && inicioTexto === "")
+    errores.fecha_fin = "Si pones fecha de fin, pon también la de inicio.";
+  else if (fechaFin !== null && fechaInicio !== null && fechaFin < fechaInicio)
+    errores.fecha_fin = "La fecha de fin no puede ser anterior a la de inicio.";
+
+  const descripcion = texto(entrada.descripcion);
+  if (longitud(descripcion) > LIMITES_ELEMENTO.descripcion)
+    errores.descripcion = `La descripción no puede pasar de ${LIMITES_ELEMENTO.descripcion} caracteres.`;
+
+  let enlace: string | null = null;
+  const enlaceTexto = texto(entrada.enlace);
+  if (enlaceTexto !== "") {
+    enlace = normalizarEnlace(enlaceTexto);
+    if (enlace === null)
+      errores.enlace = "Escribe una dirección web válida, por ejemplo https://ejemplo.com.";
+    else if (longitud(enlace) > LIMITES_ELEMENTO.enlace)
+      errores.enlace = `El enlace no puede pasar de ${LIMITES_ELEMENTO.enlace} caracteres.`;
+  }
+
+  const etiquetas = parsearEtiquetas(entrada.etiquetas);
+  if (etiquetas.length > LIMITES_ELEMENTO.etiquetas)
+    errores.etiquetas = `Puedes poner como máximo ${LIMITES_ELEMENTO.etiquetas} etiquetas.`;
+  else if (etiquetas.some((e) => longitud(e) > LIMITES_ELEMENTO.etiqueta))
+    errores.etiquetas = `Cada etiqueta puede tener como máximo ${LIMITES_ELEMENTO.etiqueta} caracteres.`;
+
+  if (Object.keys(errores).length > 0 || !esTipoElemento(tipo)) return { ok: false, errores };
+  return {
+    ok: true,
+    datos: {
+      tipo,
+      titulo,
+      entidad: opcional(entidad),
+      fecha_inicio: fechaInicio,
+      fecha_fin: fechaFin,
+      descripcion: opcional(descripcion),
+      enlace,
+      etiquetas,
+    },
+  };
+}

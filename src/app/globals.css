@@ -332,6 +332,64 @@ textarea {
   color: var(--tinta-suave);
 }
 
+/* Trayectoria (elementos) */
+.grupos-elementos h3 {
+  font-family: var(--serif);
+  font-size: 1.15rem;
+  margin: 1.5rem 0 0.75rem;
+}
+
+.contador {
+  color: var(--tinta-suave);
+  font-family: var(--sans);
+  font-size: 0.9rem;
+  font-weight: 400;
+}
+
+.lista-elementos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.elemento {
+  overflow-wrap: anywhere;
+}
+
+.elemento p {
+  margin: 0 0 0.4rem;
+}
+
+.elemento-titulo {
+  font-weight: 700;
+}
+
+.elemento-meta {
+  color: var(--tinta-suave);
+  font-size: 0.95rem;
+}
+
+.elemento-descripcion {
+  white-space: pre-line;
+}
+
+.etiquetas {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+}
+
+.etiqueta {
+  background: var(--papel-oscuro);
+  border: 1px solid var(--linea);
+  border-radius: 999px;
+  padding: 0.1rem 0.65rem;
+  font-size: 0.85rem;
+}
+
 /* Estados vacíos */
 .vacio {
   color: var(--tinta-suave);

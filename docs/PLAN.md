@@ -56,6 +56,11 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
   En `/informacion`: añadir, editar y borrar; listado agrupado por tipo y ordenado por fecha;
   filtro por etiqueta.
   *Acepta si:* puedo crear un curso con etiquetas "IA" y "Python" y filtrarlo por "IA".
+  - [x] **A2a.** Tabla `elementos` con RLS, alta en `/informacion` y listado agrupado por tipo
+    y ordenado por fecha, con sus etiquetas.
+  - [ ] **A2b.** Editar y borrar elementos y filtro por etiqueta. Incluye las notas de Testing
+    en la A2a: actualizar `actualizado_en` al modificar (también en `perfiles`) y que el aviso
+    de éxito lo anuncien los lectores de pantalla.
 
 ## Bloque B · Versiones del CV (sin IA)
 

@@ -52,3 +52,82 @@ drop policy if exists "perfiles: borrar el propio" on public.perfiles;
 create policy "perfiles: borrar el propio" on public.perfiles
   for delete to authenticated
   using ((select auth.uid()) = user_id);
+
+-- ---------------------------------------------------------------------------
+-- A2 · Elementos: cada pieza de la trayectoria (experiencia, formación, curso,
+-- proyecto o aptitud). Los límites coinciden con LIMITES_ELEMENTO y TIPOS_ELEMENTO
+-- de src/lib/validation.ts. Las fechas guardan mes y año (siempre el día 1);
+-- fecha_fin null con fecha_inicio = "actualidad". Opcionales vacíos = null.
+-- ---------------------------------------------------------------------------
+
+-- Comprueba la lista de etiquetas: como mucho 15; cada una de 1 a 40 caracteres, sin
+-- espacios en los extremos, sin comas y sin repetir. (Las duplicadas sin distinguir
+-- mayúsculas las quita ya la validación de la app.)
+create or replace function public.etiquetas_validas(etiquetas text[])
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select etiquetas is not null
+    and cardinality(etiquetas) <= 15
+    and not exists (
+      select 1 from unnest(etiquetas) as e
+      where e is null
+        or char_length(e) not between 1 and 40
+        or e <> btrim(e)
+        or strpos(e, ',') > 0
+    )
+    and (select count(distinct e) from unnest(etiquetas) as e) = cardinality(etiquetas);
+$$;
+
+create table if not exists public.elementos (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  tipo text not null check (tipo in ('experiencia', 'formacion', 'curso', 'proyecto', 'aptitud')),
+  titulo text not null check (char_length(titulo) between 1 and 150),
+  entidad text check (entidad is null or char_length(entidad) between 1 and 150),
+  fecha_inicio date check (
+    fecha_inicio is null
+    or (extract(day from fecha_inicio) = 1 and fecha_inicio between '1900-01-01' and '2100-12-01')
+  ),
+  fecha_fin date check (
+    fecha_fin is null
+    or (extract(day from fecha_fin) = 1 and fecha_fin between '1900-01-01' and '2100-12-01')
+  ),
+  descripcion text check (descripcion is null or char_length(descripcion) between 1 and 2000),
+  enlace text check (enlace is null or (char_length(enlace) <= 300 and enlace ~* '^https?://')),
+  etiquetas text[] not null default '{}' check (public.etiquetas_validas(etiquetas)),
+  creado_en timestamptz not null default now(),
+  actualizado_en timestamptz not null default now(),
+  constraint elementos_fechas_coherentes check (
+    fecha_fin is null or (fecha_inicio is not null and fecha_fin >= fecha_inicio)
+  )
+);
+
+-- Listado de cada persona y filtro por etiqueta (etiquetas @> array['IA']).
+create index if not exists elementos_user_id_idx on public.elementos (user_id);
+create index if not exists elementos_etiquetas_idx on public.elementos using gin (etiquetas);
+
+alter table public.elementos enable row level security;
+
+drop policy if exists "elementos: ver los propios" on public.elementos;
+create policy "elementos: ver los propios" on public.elementos
+  for select to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "elementos: crear los propios" on public.elementos;
+create policy "elementos: crear los propios" on public.elementos
+  for insert to authenticated
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "elementos: modificar los propios" on public.elementos;
+create policy "elementos: modificar los propios" on public.elementos
+  for update to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "elementos: borrar los propios" on public.elementos;
+create policy "elementos: borrar los propios" on public.elementos
+  for delete to authenticated
+  using ((select auth.uid()) = user_id);

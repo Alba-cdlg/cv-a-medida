@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  LIMITES_ELEMENTO,
   LIMITES_PERFIL,
+  esTipoElemento,
   esUuid,
   longitud,
   normalizarEnlace,
+  parsearEtiquetas,
+  parsearMes,
   texto,
   validarAcceso,
+  validarElemento,
   validarPerfil,
 } from "./validation";
 
@@ -200,4 +205,175 @@ describe("validarPerfil", () => {
 
   it("ignora valores que no son texto (por ejemplo, un archivo)", () =>
     expect(validarPerfil({ nombre: 42 }).ok).toBe(false));
+});
+
+describe("esTipoElemento", () => {
+  it("acepta los cinco tipos", () => {
+    for (const t of ["experiencia", "formacion", "curso", "proyecto", "aptitud"])
+      expect(esTipoElemento(t)).toBe(true);
+  });
+  it("rechaza otros valores", () => {
+    expect(esTipoElemento("hobby")).toBe(false);
+    expect(esTipoElemento(null)).toBe(false);
+  });
+  it("distingue mayúsculas y tildes (el valor debe ser exacto)", () => {
+    expect(esTipoElemento("Curso")).toBe(false);
+    expect(esTipoElemento("formación")).toBe(false);
+  });
+});
+
+describe("parsearEtiquetas", () => {
+  it("separa por comas y quita espacios de los extremos", () =>
+    expect(parsearEtiquetas(" IA ,Python")).toEqual(["IA", "Python"]));
+  it("quita vacías y duplicadas sin distinguir mayúsculas (se queda la primera)", () =>
+    expect(parsearEtiquetas("IA, , ia,Python,,PYTHON, IA")).toEqual(["IA", "Python"]));
+  it("deja en uno los espacios interiores repetidos", () =>
+    expect(parsearEtiquetas("Machine   learning, machine learning")).toEqual(["Machine learning"]));
+  it("sin texto devuelve una lista vacía", () => {
+    expect(parsearEtiquetas("")).toEqual([]);
+    expect(parsearEtiquetas(" , ,")).toEqual([]);
+    expect(parsearEtiquetas(null)).toEqual([]);
+  });
+});
+
+describe("parsearMes", () => {
+  it("acepta AAAA-MM y lo pasa al día 1", () => expect(parsearMes("2023-09")).toBe("2023-09-01"));
+  it("acepta MM/AAAA", () => expect(parsearMes("9/2023")).toBe("2023-09-01"));
+  it("rechaza meses imposibles y formatos raros", () => {
+    expect(parsearMes("2023-13")).toBeNull();
+    expect(parsearMes("2023-00")).toBeNull();
+    expect(parsearMes("2023-09-15")).toBeNull();
+    expect(parsearMes("septiembre")).toBeNull();
+  });
+  it("respeta los años límite", () => {
+    expect(parsearMes("1900-01")).toBe("1900-01-01");
+    expect(parsearMes("2100-12")).toBe("2100-12-01");
+    expect(parsearMes("1899-12")).toBeNull();
+    expect(parsearMes("2101-01")).toBeNull();
+  });
+});
+
+describe("validarElemento", () => {
+  const curso = {
+    tipo: "curso",
+    titulo: " Introducción a la IA ",
+    entidad: "Coursera",
+    fecha_inicio: "2024-01",
+    fecha_fin: "2024-03",
+    descripcion: "Redes neuronales\r\ny Python.",
+    enlace: "coursera.org/certificado/123",
+    etiquetas: "IA, Python",
+  };
+
+  it("acepta un curso completo y normaliza sus datos", () =>
+    expect(validarElemento(curso)).toEqual({
+      ok: true,
+      datos: {
+        tipo: "curso",
+        titulo: "Introducción a la IA",
+        entidad: "Coursera",
+        fecha_inicio: "2024-01-01",
+        fecha_fin: "2024-03-01",
+        descripcion: "Redes neuronales\ny Python.",
+        enlace: "https://coursera.org/certificado/123",
+        etiquetas: ["IA", "Python"],
+      },
+    }));
+
+  it("acepta solo tipo y título; los opcionales quedan en null y sin etiquetas", () =>
+    expect(validarElemento({ tipo: "aptitud", titulo: "Inglés C1" })).toEqual({
+      ok: true,
+      datos: {
+        tipo: "aptitud",
+        titulo: "Inglés C1",
+        entidad: null,
+        fecha_inicio: null,
+        fecha_fin: null,
+        descripcion: null,
+        enlace: null,
+        etiquetas: [],
+      },
+    }));
+
+  it("sin fecha de fin significa actualidad", () => {
+    const r = validarElemento({ ...curso, fecha_fin: "" });
+    expect(r.ok && r.datos.fecha_fin).toBeNull();
+  });
+
+  it("rechaza tipo desconocido y título vacío", () => {
+    const r = validarElemento({ ...curso, tipo: "hobby", titulo: "   " });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(Object.keys(r.errores).sort()).toEqual(["tipo", "titulo"]);
+  });
+
+  it("rechaza fechas mal escritas", () => {
+    const r = validarElemento({ ...curso, fecha_inicio: "2024-13", fecha_fin: "ayer" });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(Object.keys(r.errores).sort()).toEqual(["fecha_fin", "fecha_inicio"]);
+  });
+
+  it("rechaza fin anterior a inicio y acepta fin igual a inicio", () => {
+    const r = validarElemento({ ...curso, fecha_inicio: "2024-03", fecha_fin: "2024-02" });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errores.fecha_fin).toMatch(/anterior/);
+    expect(validarElemento({ ...curso, fecha_inicio: "2024-03", fecha_fin: "2024-03" }).ok).toBe(true);
+  });
+
+  it("rechaza fecha de fin sin fecha de inicio", () => {
+    const r = validarElemento({ ...curso, fecha_inicio: "", fecha_fin: "2024-03" });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errores.fecha_fin).toMatch(/inicio/);
+  });
+
+  it("rechaza un enlace que no es una web", () => {
+    const r = validarElemento({ ...curso, enlace: "javascript:alert(1)" });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(Object.keys(r.errores)).toEqual(["enlace"]);
+  });
+
+  it("acepta textos justo en el límite", () =>
+    expect(
+      validarElemento({
+        ...curso,
+        titulo: "a".repeat(LIMITES_ELEMENTO.titulo),
+        entidad: "a".repeat(LIMITES_ELEMENTO.entidad),
+        descripcion: "a".repeat(LIMITES_ELEMENTO.descripcion),
+        enlace: `https://e.es/${"a".repeat(LIMITES_ELEMENTO.enlace - 13)}`,
+      }).ok,
+    ).toBe(true));
+
+  it("rechaza textos que pasan del límite por un carácter", () => {
+    const r = validarElemento({
+      ...curso,
+      titulo: "a".repeat(LIMITES_ELEMENTO.titulo + 1),
+      entidad: "a".repeat(LIMITES_ELEMENTO.entidad + 1),
+      descripcion: "a".repeat(LIMITES_ELEMENTO.descripcion + 1),
+      enlace: `https://e.es/${"a".repeat(LIMITES_ELEMENTO.enlace - 12)}`,
+    });
+    expect(r.ok).toBe(false);
+    if (!r.ok)
+      expect(Object.keys(r.errores).sort()).toEqual(["descripcion", "enlace", "entidad", "titulo"]);
+  });
+
+  it("acepta el máximo de etiquetas y de longitud por etiqueta", () => {
+    const muchas = Array.from({ length: LIMITES_ELEMENTO.etiquetas }, (_, i) => `e${i}`).join(",");
+    expect(validarElemento({ ...curso, etiquetas: muchas }).ok).toBe(true);
+    expect(validarElemento({ ...curso, etiquetas: "a".repeat(LIMITES_ELEMENTO.etiqueta) }).ok).toBe(true);
+  });
+
+  it("rechaza una etiqueta de más o una etiqueta demasiado larga", () => {
+    const demasiadas = Array.from({ length: LIMITES_ELEMENTO.etiquetas + 1 }, (_, i) => `e${i}`).join(",");
+    const r1 = validarElemento({ ...curso, etiquetas: demasiadas });
+    expect(r1.ok).toBe(false);
+    if (!r1.ok) expect(r1.errores.etiquetas).toMatch(/máximo/);
+    const r2 = validarElemento({ ...curso, etiquetas: `IA, ${"a".repeat(LIMITES_ELEMENTO.etiqueta + 1)}` });
+    expect(r2.ok).toBe(false);
+    if (!r2.ok) expect(r2.errores.etiquetas).toMatch(/caracteres/);
+  });
+
+  it("las duplicadas no cuentan para el máximo de etiquetas", () => {
+    const repetidas = Array.from({ length: LIMITES_ELEMENTO.etiquetas + 5 }, () => "IA").join(",");
+    const r = validarElemento({ ...curso, etiquetas: repetidas });
+    expect(r.ok && r.datos.etiquetas).toEqual(["IA"]);
+  });
 });
