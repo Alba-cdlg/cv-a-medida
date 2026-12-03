@@ -113,11 +113,34 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
   versión normal.
   *Acepta si:* la propuesta solo usa elementos que existen y puedo editarla antes de guardar.
 
-- [ ] **C2.1. No guardar dos veces la misma propuesta.** (Detectado por Testing al revisar la C2.)
+- [x] **C2.1. No guardar dos veces la misma propuesta.** (Detectado por Testing al revisar la C2.)
   Tras guardar en `/versiones/nueva-con-ia`, el formulario vuelve a salir relleno con la
   propuesta y es fácil guardarla dos veces sin querer. Al guardar, mostrar el aviso con el
   enlace «Ver el CV» y ocultar la propuesta (o dejar claro que ya está guardada).
   *Acepta si:* después de guardar no se puede volver a guardar la misma propuesta con un clic.
+
+- [ ] **C2.2. Niveles en las palabras clave.** (Detectado por la persona al probar la C2.)
+  La IA marcó «Inglés B1» como palabra clave que falta aunque la persona tiene «Inglés B2».
+  Un nivel igual o superior al pedido cuenta como cubierto. Ajustar el prompt.
+  *Acepta si:* el prompt lo indica expresamente y hay un test que lo cubre.
+
+- [ ] **C2.3. Separar etiquetas con claridad.** (Detectado por la persona al probar la C2.)
+  No queda claro cómo se separan las etiquetas y se crearon etiquetas como «Datos y Web» o
+  «Web y React». El campo explica cómo separarlas y muestra una vista previa de cada
+  etiqueta antes de guardar.
+  *Acepta si:* al escribir varias etiquetas veo cada una por separado antes de guardar y
+  el texto de ayuda dice cómo separarlas.
+
+- [ ] **C2.4. Selección coherente y explicada.** (Detectado por la persona al probar la C2:
+  con la misma oferta, una vez la IA eligió solo lo relevante y otra lo incluyó todo, también
+  «Atención al cliente» y «Grado en Pedagogía».)
+  - El prompt pide incluir solo los elementos relevantes para la oferta.
+  - Para cada elemento propuesto, la IA devuelve una frase breve de por qué lo incluye; se
+    valida en `respuestas.ts` y se muestra en la propuesta.
+  - Configuración que dé respuestas más estables entre ejecuciones (por ejemplo,
+    temperatura baja), confirmando en la documentación de Interactions qué campo usar.
+  *Acepta si:* hay tests con la IA simulada que comprueban que los motivos se validan
+  (se descartan los de ids inexistentes) y se muestran.
 
 - [ ] **C3. Importar un CV.** En `/informacion/importar`: pego el texto de un CV → la IA
   propone perfil y elementos con tipo, fechas y etiquetas sugeridas → marco cuáles guardo.
