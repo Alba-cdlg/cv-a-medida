@@ -142,6 +142,21 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
   *Acepta si:* hay tests con la IA simulada que comprueban que los motivos se validan
   (se descartan los de ids inexistentes) y se muestran.
 
+- [x] **C2.5. Esquema que acepten los dos modelos.** (Detectado por la persona al probar la
+  C2.4: `gemini-3.8-flash` da 503 y `gemini-3.5-flash-lite` responde 400 «The specified schema
+  produces a constraint that has too many states for serving»; ante un 400 no se prueba el
+  respaldo.)
+  - Esquema JSON más simple: sin enums de ids ni de textos largos, sin límites de longitud en
+    arrays y con nombres de propiedades cortos. Los ids van como texto libre (`respuestas.ts`
+    ya descarta los que no existen).
+  - Ante un 400 de esquema: reintentar una vez el mismo modelo pidiendo JSON sin esquema; si
+    falla, pasar al modelo de respaldo (también sin esquema si hace falta). Siempre se valida
+    con `respuestas.ts` y todo cuenta como un solo uso del límite diario.
+  - Notas de Testing en la C2.4: prefijo «Por qué lo propone la IA:» también en «Orden en el
+    CV» y borrar `filtrarIdsExistentes`, que ya no se usa.
+  *Acepta si:* hay tests con la IA simulada para 400 de esquema → reintento sin esquema,
+  400 de esquema que persiste → respaldo, y 503 en el principal → respaldo.
+
 - [ ] **C3. Importar un CV.** En `/informacion/importar`: pego el texto de un CV → la IA
   propone perfil y elementos con tipo, fechas y etiquetas sugeridas → marco cuáles guardo.
   *Acepta si:* nada se guarda hasta que pulso "Guardar seleccionados".

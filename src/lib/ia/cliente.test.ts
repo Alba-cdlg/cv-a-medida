@@ -9,6 +9,7 @@ import {
   TIEMPO_MAXIMO_MS,
 } from "./cliente";
 import type { ClienteUsos } from "./limite";
+import type { PromptIA } from "./prompts";
 import { pedirPropuestaIA } from "./servicio";
 
 const CLAVE = "clave-secreta-de-prueba";
@@ -322,6 +323,183 @@ describe("llamarGemini: modelo de respaldo", () => {
     vi.stubGlobal("fetch", fetchFalso);
     expect(await llamarGemini(prompt)).toEqual({ ok: false, motivo: "error" });
     expect(fetchFalso).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("llamarGemini: esquema rechazado (C2.5)", () => {
+  const esquema = {
+    type: "object" as const,
+    properties: { n: { type: "string" as const } },
+    required: ["n"],
+  };
+  const conEsquema: PromptIA = { ...prompt, esquema };
+  const FORMATO_CON_ESQUEMA = { type: "text", mime_type: "application/json", schema: esquema };
+  const FORMATO_SIN_ESQUEMA = { type: "text", mime_type: "application/json" };
+  const MENSAJE_ESQUEMA =
+    "The specified schema produces a constraint that has too many states for serving";
+
+  function deps(registrarUso: () => Promise<boolean>) {
+    return {
+      contarUsosHoy: async () => 0,
+      registrarUso,
+      iaConfigurada: () => true,
+      llamar: (p: PromptIA) => llamarGemini(p),
+    };
+  }
+
+  it("400 de esquema → reintenta una vez el mismo modelo sin esquema y funciona", async () => {
+    const fetchFalso = fetchConRespuestas(
+      () => errorHttp(400, MENSAJE_ESQUEMA),
+      () => interaccion('{"n": "x"}'),
+    );
+    vi.stubGlobal("fetch", fetchFalso);
+    const registrarUso = vi.fn(async () => true);
+    expect(await pedirPropuestaIA(conEsquema, (json) => json, deps(registrarUso))).toEqual({
+      ok: true,
+      datos: { n: "x" },
+    });
+    expect(fetchFalso).toHaveBeenCalledTimes(2);
+    expect(cuerpoEnviado(fetchFalso, 0).response_format).toEqual(FORMATO_CON_ESQUEMA);
+    const segundo = cuerpoEnviado(fetchFalso, 1);
+    expect(segundo.model).toBe("modelo-principal");
+    expect(segundo.response_format).toEqual(FORMATO_SIN_ESQUEMA);
+    expect(String((fetchFalso.mock.calls[1] as unknown as Llamada)[1].body)).not.toContain('"schema"');
+    expect(segundo.generation_config).toEqual({ seed: SEMILLA_IA });
+    expect(registrarUso).toHaveBeenCalledTimes(1);
+  });
+
+  it("límite: el 400 de esquema se detecta aunque el mensaje no hable de «schema»", async () => {
+    const fetchFalso = fetchConRespuestas(() => errorHttp(400, "Bad request"), () => interaccion("{}"));
+    vi.stubGlobal("fetch", fetchFalso);
+    expect(await llamarGemini(conEsquema)).toEqual({ ok: true, texto: "{}" });
+    expect(cuerpoEnviado(fetchFalso, 1).response_format).toEqual(FORMATO_SIN_ESQUEMA);
+  });
+
+  it("sin respaldo: si el reintento sin esquema también da 400, «error» tras 2 peticiones", async () => {
+    const fetchFalso = fetchConRespuestas(() => errorHttp(400, MENSAJE_ESQUEMA));
+    vi.stubGlobal("fetch", fetchFalso);
+    expect(await llamarGemini(conEsquema)).toEqual({ ok: false, motivo: "error" });
+    expect(fetchFalso).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([401, 403])("con %i y esquema no reintenta sin esquema", async (status) => {
+    vi.stubEnv("GEMINI_MODEL_RESPALDO", "modelo-respaldo");
+    const fetchFalso = fetchConRespuestas(() => errorHttp(status), () => interaccion("{}"));
+    vi.stubGlobal("fetch", fetchFalso);
+    expect(await llamarGemini(conEsquema)).toEqual({ ok: false, motivo: "error" });
+    expect(fetchFalso).toHaveBeenCalledTimes(1);
+  });
+
+  describe("con modelo de respaldo", () => {
+    beforeEach(() => {
+      vi.stubEnv("GEMINI_MODEL_RESPALDO", "modelo-respaldo");
+    });
+
+    it("400 de esquema que persiste sin esquema → pasa al respaldo (ya sin esquema), un solo uso", async () => {
+      const fetchFalso = fetchConRespuestas(
+        () => errorHttp(400, MENSAJE_ESQUEMA),
+        () => errorHttp(400, "Bad request"),
+        () => interaccion('{"n": "r"}'),
+      );
+      vi.stubGlobal("fetch", fetchFalso);
+      const registrarUso = vi.fn(async () => true);
+      expect(await pedirPropuestaIA(conEsquema, (json) => json, deps(registrarUso))).toEqual({
+        ok: true,
+        datos: { n: "r" },
+      });
+      expect(fetchFalso).toHaveBeenCalledTimes(3);
+      expect(cuerpoEnviado(fetchFalso, 1).model).toBe("modelo-principal");
+      expect(cuerpoEnviado(fetchFalso, 1).response_format).toEqual(FORMATO_SIN_ESQUEMA);
+      expect(cuerpoEnviado(fetchFalso, 2).model).toBe("modelo-respaldo");
+      expect(cuerpoEnviado(fetchFalso, 2).response_format).toEqual(FORMATO_SIN_ESQUEMA);
+      expect(registrarUso).toHaveBeenCalledTimes(1);
+    });
+
+    it("400 de esquema y luego 503 sin esquema (tras sus reintentos) → pasa al respaldo", async () => {
+      vi.useFakeTimers();
+      const fetchFalso = fetchConRespuestas(
+        () => errorHttp(400, MENSAJE_ESQUEMA),
+        () => errorHttp(503),
+        () => errorHttp(503),
+        () => errorHttp(503),
+        () => interaccion('{"n": "r"}'),
+      );
+      vi.stubGlobal("fetch", fetchFalso);
+      const promesa = llamarGemini(conEsquema);
+      await vi.runAllTimersAsync();
+      expect(await promesa).toEqual({ ok: true, texto: '{"n": "r"}' });
+      expect(fetchFalso).toHaveBeenCalledTimes(5);
+      expect(cuerpoEnviado(fetchFalso, 4).model).toBe("modelo-respaldo");
+    });
+
+    it("503 tres veces en el principal → respaldo con esquema, un solo uso", async () => {
+      vi.useFakeTimers();
+      const fetchFalso = fetchConRespuestas(
+        () => errorHttp(503),
+        () => errorHttp(503),
+        () => errorHttp(503),
+        () => interaccion('{"n": "r"}'),
+      );
+      vi.stubGlobal("fetch", fetchFalso);
+      const registrarUso = vi.fn(async () => true);
+      const promesa = pedirPropuestaIA(conEsquema, (json) => json, deps(registrarUso));
+      await vi.runAllTimersAsync();
+      expect(await promesa).toEqual({ ok: true, datos: { n: "r" } });
+      expect(fetchFalso).toHaveBeenCalledTimes(4);
+      for (const n of [0, 1, 2]) {
+        expect(cuerpoEnviado(fetchFalso, n).model).toBe("modelo-principal");
+        expect(cuerpoEnviado(fetchFalso, n).response_format).toEqual(FORMATO_CON_ESQUEMA);
+      }
+      expect(cuerpoEnviado(fetchFalso, 3).model).toBe("modelo-respaldo");
+      expect(cuerpoEnviado(fetchFalso, 3).response_format).toEqual(FORMATO_CON_ESQUEMA);
+      expect(registrarUso).toHaveBeenCalledTimes(1);
+    });
+
+    it("caso real: 503×3 en el principal y 400 de esquema en el respaldo → respaldo sin esquema", async () => {
+      vi.useFakeTimers();
+      const fetchFalso = fetchConRespuestas(
+        () => errorHttp(503, "high demand"),
+        () => errorHttp(503, "high demand"),
+        () => errorHttp(503, "high demand"),
+        () => errorHttp(400, MENSAJE_ESQUEMA),
+        () => interaccion('{"n": "r"}'),
+      );
+      vi.stubGlobal("fetch", fetchFalso);
+      const registrarUso = vi.fn(async () => true);
+      const promesa = pedirPropuestaIA(conEsquema, (json) => json, deps(registrarUso));
+      await vi.runAllTimersAsync();
+      expect(await promesa).toEqual({ ok: true, datos: { n: "r" } });
+      expect(fetchFalso).toHaveBeenCalledTimes(5);
+      expect(cuerpoEnviado(fetchFalso, 3).model).toBe("modelo-respaldo");
+      expect(cuerpoEnviado(fetchFalso, 3).response_format).toEqual(FORMATO_CON_ESQUEMA);
+      expect(cuerpoEnviado(fetchFalso, 4).model).toBe("modelo-respaldo");
+      expect(cuerpoEnviado(fetchFalso, 4).response_format).toEqual(FORMATO_SIN_ESQUEMA);
+      expect(registrarUso).toHaveBeenCalledTimes(1);
+    });
+
+    it("límite: si todo da 400, «error» sin pasar de 3 peticiones", async () => {
+      const fetchFalso = fetchConRespuestas(() => errorHttp(400, MENSAJE_ESQUEMA));
+      vi.stubGlobal("fetch", fetchFalso);
+      expect(await llamarGemini(conEsquema)).toEqual({ ok: false, motivo: "error" });
+      expect(fetchFalso).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  it("en desarrollo avisa del reintento sin esquema, sin clave ni prompt", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    const aviso = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.stubGlobal(
+      "fetch",
+      fetchConRespuestas(() => errorHttp(400, `${MENSAJE_ESQUEMA} (key ${CLAVE})`), () => interaccion("{}")),
+    );
+    expect(await llamarGemini(conEsquema)).toEqual({ ok: true, texto: "{}" });
+    const registro = aviso.mock.calls.flat().map(String).join("\n");
+    expect(registro).toContain("400");
+    expect(registro).toContain("se reintenta sin esquema");
+    expect(registro).toContain("modelo-principal");
+    expect(registro).not.toContain(CLAVE);
+    expect(registro).not.toContain(prompt.usuario);
+    expect(registro).not.toContain(prompt.sistema);
   });
 });
 

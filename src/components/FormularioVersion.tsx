@@ -349,7 +349,11 @@ function Editor({
                         <li key={id} className="orden-elemento">
                           <span className="orden-texto">
                             <span>{titulo}</span>
-                            {motivo && <span className="eleccion-motivo">{motivo}</span>}
+                            {motivo && (
+                              <span className="eleccion-motivo">
+                                Por qué lo propone la IA: {motivo}
+                              </span>
+                            )}
                           </span>
                           <span className="orden-botones">
                             <button

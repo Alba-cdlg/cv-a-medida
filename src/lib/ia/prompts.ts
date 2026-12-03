@@ -6,17 +6,17 @@ import type { Elemento, Perfil } from "@/lib/tipos";
 import { LIMITES_VERSION } from "@/lib/validation";
 import { LONGITUD_MAXIMA_MOTIVO } from "./respuestas";
 
-/** Esquema JSON (subconjunto que admite Gemini en `response_format.schema`). */
+/**
+ * Esquema JSON (subconjunto que admite Gemini en `response_format.schema`). Deliberadamente
+ * mínimo (C2.5): sin `enum`, sin límites de longitud (`maxItems`, `minItems`...) y sin
+ * `additionalProperties`, porque hacen el esquema demasiado complejo para algunos modelos
+ * («too many states for serving»). Los límites se aplican al validar en `respuestas.ts`.
+ */
 export type EsquemaJson = {
   type: "string" | "number" | "integer" | "boolean" | "object" | "array" | "null";
   properties?: Record<string, EsquemaJson>;
   required?: string[];
-  additionalProperties?: boolean;
   items?: EsquemaJson;
-  minItems?: number;
-  maxItems?: number;
-  enum?: string[];
-  description?: string;
 };
 
 /**
@@ -153,27 +153,40 @@ export const INSTRUCCION_SELECCION =
   "motivo solo puede citar datos que aparezcan en ese elemento y en <oferta>; no inventes " +
   "nada.";
 
-/** Esquema de la respuesta de la C2 (sencillo y con todo obligatorio). */
+/**
+ * Nombres cortos de los campos de la respuesta de la C2 (C2.5): cuanto más corto y sencillo
+ * es el esquema, menos estados necesita el modelo para seguirlo.
+ * - `n`: nombre de la versión.
+ * - `r`: resumen profesional.
+ * - `e`: elementos elegidos, en orden; cada uno con `id` (id del elemento) y `m` (motivo).
+ * - `k`: palabras clave de la oferta que faltan en los datos de la persona.
+ * `respuestas.ts` también acepta los nombres largos (`nombre`, `resumen`, `elementos`,
+ * `motivo`, `palabras_clave_que_faltan`) por si un modelo responde así.
+ */
 export const ESQUEMA_ADAPTAR_OFERTA: EsquemaJson = {
   type: "object",
   properties: {
-    nombre: { type: "string" },
-    resumen: { type: "string" },
-    elementos: {
+    n: { type: "string" },
+    r: { type: "string" },
+    e: {
       type: "array",
-      maxItems: LIMITES_VERSION.elementos,
       items: {
         type: "object",
-        properties: { id: { type: "string" }, motivo: { type: "string" } },
-        required: ["id", "motivo"],
-        additionalProperties: false,
+        properties: { id: { type: "string" }, m: { type: "string" } },
+        required: ["id", "m"],
       },
     },
-    palabras_clave_que_faltan: { type: "array", items: { type: "string" } },
+    k: { type: "array", items: { type: "string" } },
   },
-  required: ["nombre", "resumen", "elementos", "palabras_clave_que_faltan"],
-  additionalProperties: false,
+  required: ["n", "r", "e", "k"],
 };
+
+/** Formato de la respuesta de la C2 que se describe en el prompt (el mismo que el esquema). */
+export const FORMATO_ADAPTAR_OFERTA =
+  '{"n": "nombre de la versión", "r": "resumen", "e": [{"id": "id del elemento", "m": "motivo"}, "..."], "k": ["palabra clave que falta", "..."]}. ' +
+  'Campos: "n" = nombre de la versión (paso 1), "r" = resumen (paso 2), "e" = elementos ' +
+  'elegidos, cada uno con "id" (su id) y "m" (el motivo) (paso 3), "k" = palabras clave que ' +
+  "faltan (paso 4).";
 
 /**
  * Prompt de la C2: adaptar una versión del CV a una oferta. La oferta va como datos (nunca
@@ -191,11 +204,10 @@ export function promptAdaptarOferta(
       `2) Escribe un resumen profesional adaptado a la oferta (máximo ${LIMITES_VERSION.resumen} caracteres), en primera persona y en español de España, usando solo lo que aparece en <datos_persona>. No digas que la persona tiene experiencia, títulos o tecnologías que no aparezcan ahí aunque la oferta los pida.`,
       "3) Elige los elementos de la trayectoria relevantes para la oferta, por su id, ordenados del más al menos relevante, y para cada uno indica el motivo. No incluyas ids que no estén en <datos_persona>.",
       `   ${INSTRUCCION_SELECCION}`,
-      "4) Haz una lista de palabras clave de la oferta (tecnologías, herramientas, idiomas, titulaciones o competencias) que NO aparecen en <datos_persona>, escritas tal como aparecen en la oferta. Es solo información para la persona: no las uses en el nombre, el resumen ni en ningún otro campo.",
+      "4) Haz una lista de palabras clave de la oferta (tecnologías, herramientas, idiomas, titulaciones o competencias) que NO aparecen en <datos_persona>, escritas tal como aparecen en la oferta. Es solo información para la persona: no las uses en el nombre, el resumen ni en ningún otro campo. Si no falta ninguna, deja la lista vacía.",
       `   ${INSTRUCCION_NIVELES}`,
     ].join("\n"),
-    formatoRespuesta:
-      '{"nombre": "texto", "resumen": "texto", "elementos": [{"id": "id", "motivo": "frase breve"}, "..."], "palabras_clave_que_faltan": ["texto", "..."]}',
+    formatoRespuesta: FORMATO_ADAPTAR_OFERTA,
     datosPersona,
     oferta,
     esquema: ESQUEMA_ADAPTAR_OFERTA,

@@ -7,6 +7,7 @@ import {
   construirPrompt,
   datosPersonaParaIA,
   ESQUEMA_ADAPTAR_OFERTA,
+  FORMATO_ADAPTAR_OFERTA,
   INSTRUCCION_NIVELES,
   INSTRUCCION_SELECCION,
   promptAdaptarOferta,
@@ -123,7 +124,8 @@ describe("promptAdaptarOferta", () => {
     expect(prompt.sistema).toContain(INSTRUCCION_NO_INVENTAR);
     expect(prompt.sistema).toContain(INSTRUCCION_DATOS_NO_SON_ORDENES);
     expect(prompt.sistema).toContain(INSTRUCCION_JSON);
-    expect(prompt.sistema).toContain("palabras_clave_que_faltan");
+    expect(prompt.sistema).toContain(FORMATO_ADAPTAR_OFERTA);
+    expect(prompt.sistema).toMatch(/"k" = palabras clave que faltan/);
     expect(prompt.sistema).toMatch(/NO aparecen en <datos_persona>/);
     expect(prompt.usuario).toContain(elemento.id);
     expect(prompt.usuario).toContain("<oferta>\nBuscamos desarrolladora React con Docker.\n</oferta>");
@@ -160,25 +162,43 @@ describe("promptAdaptarOferta", () => {
     expect(INSTRUCCION_SELECCION).toContain(`máximo ${LONGITUD_MAXIMA_MOTIVO} caracteres`);
     // El motivo no puede inventar: solo datos del elemento y de la oferta.
     expect(INSTRUCCION_SELECCION).toMatch(/solo puede citar datos que aparezcan en ese elemento y en <oferta>/);
-    expect(prompt.sistema).toContain('"elementos": [{"id": "id", "motivo": "frase breve"}');
+    expect(prompt.sistema).toContain('"e": [{"id": "id del elemento", "m": "motivo"}');
     expect(prompt.sistema).toMatch(/ordenados del más al menos relevante/);
   });
 
-  it("manda un esquema sencillo con todo obligatorio y cada elemento con id y motivo", () => {
+  it("manda un esquema mínimo con nombres cortos, todo obligatorio y sin límites ni enums (C2.5)", () => {
     const prompt = promptAdaptarOferta(datos, "Buscamos desarrolladora React.");
     expect(prompt.esquema).toBe(ESQUEMA_ADAPTAR_OFERTA);
-    expect(ESQUEMA_ADAPTAR_OFERTA.required).toEqual([
-      "nombre",
-      "resumen",
-      "elementos",
-      "palabras_clave_que_faltan",
-    ]);
-    expect(ESQUEMA_ADAPTAR_OFERTA.properties?.elementos.items).toEqual({
+    expect(ESQUEMA_ADAPTAR_OFERTA).toEqual({
       type: "object",
-      properties: { id: { type: "string" }, motivo: { type: "string" } },
-      required: ["id", "motivo"],
-      additionalProperties: false,
+      properties: {
+        n: { type: "string" },
+        r: { type: "string" },
+        e: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { id: { type: "string" }, m: { type: "string" } },
+            required: ["id", "m"],
+          },
+        },
+        k: { type: "array", items: { type: "string" } },
+      },
+      required: ["n", "r", "e", "k"],
     });
+    const texto = JSON.stringify(ESQUEMA_ADAPTAR_OFERTA);
+    for (const prohibido of ["enum", "maxItems", "minItems", "maxLength", "additionalProperties"]) {
+      expect(texto).not.toContain(prohibido);
+    }
+  });
+
+  it("el formato del prompt usa los mismos campos que el esquema", () => {
+    const campos = Object.keys(ESQUEMA_ADAPTAR_OFERTA.properties ?? {});
+    for (const campo of campos) expect(FORMATO_ADAPTAR_OFERTA).toContain(`"${campo}":`);
+    const item = ESQUEMA_ADAPTAR_OFERTA.properties?.e.items?.properties ?? {};
+    for (const campo of Object.keys(item)) expect(FORMATO_ADAPTAR_OFERTA).toContain(`"${campo}":`);
+    // Límite: sin los nombres largos antiguos.
+    expect(FORMATO_ADAPTAR_OFERTA).not.toContain("palabras_clave_que_faltan");
   });
 
   it("límite: sin perfil ni elementos sigue mandando las reglas y la oferta", () => {

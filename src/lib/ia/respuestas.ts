@@ -54,20 +54,11 @@ export function leerListaTextos(valor: unknown, maximo: number, maximoLongitud: 
 }
 
 /**
- * Comprobación de no-invención: de los ids que propone la IA se queda solo con los que
- * existen de verdad en `existentes` (los elementos de la persona), sin repetir y en el
- * orden propuesto. Lo que no sea texto o no exista se descarta.
+ * Valor de un campo de la respuesta de la IA por su nombre corto (C2.5, el del esquema) o,
+ * si no viene, por su nombre largo (forma anterior). undefined si no está ninguno.
  */
-export function filtrarIdsExistentes(ids: unknown, existentes: Iterable<string>): string[] {
-  if (!Array.isArray(ids)) return [];
-  const validos = new Set(existentes);
-  const resultado: string[] = [];
-  for (const id of ids) {
-    if (typeof id !== "string") continue;
-    const limpio = id.trim();
-    if (validos.has(limpio) && !resultado.includes(limpio)) resultado.push(limpio);
-  }
-  return resultado;
+export function leerCampo(json: Record<string, unknown>, corto: string, largo: string): unknown {
+  return json[corto] !== undefined ? json[corto] : json[largo];
 }
 
 /**
@@ -225,9 +216,9 @@ export const LONGITUD_MAXIMA_MOTIVO = 200;
 export type ElementoPropuesto = { id: string; motivo: string | null };
 
 /**
- * Lee la lista de elementos que propone la IA (C2.4): cada uno como
- * `{ "id": "...", "motivo": "..." }`. Por compatibilidad también acepta un id suelto (forma
- * anterior a la C2.4), que queda sin motivo. Comprobación de no-invención: se descartan los
+ * Lee la lista de elementos que propone la IA: cada uno como `{ "id": "...", "m": "..." }`
+ * (C2.5) o `{ "id": "...", "motivo": "..." }` (C2.4). Por compatibilidad también acepta un id
+ * suelto (forma anterior a la C2.4), que queda sin motivo. Comprobación de no-invención: se descartan los
  * ids que no existen en `existentes` (y con ellos su motivo), los repetidos (se queda el
  * primero, con su motivo) y lo que no tenga esa forma. El motivo se recorta a
  * `LONGITUD_MAXIMA_MOTIVO`; si falta, está vacío o no es texto, el elemento se mantiene con
@@ -247,7 +238,9 @@ export function leerElementosPropuestos(
     const id = crudo.trim();
     if (!validos.has(id) || vistos.has(id)) continue;
     vistos.add(id);
-    const motivo = esObjeto(item) ? leerTexto(item.motivo, LONGITUD_MAXIMA_MOTIVO) : null;
+    const motivo = esObjeto(item)
+      ? leerTexto(leerCampo(item, "m", "motivo"), LONGITUD_MAXIMA_MOTIVO)
+      : null;
     resultado.push({ id, motivo });
   }
   return resultado;
@@ -269,7 +262,9 @@ export type PropuestaVersion = {
 };
 
 /**
- * Valida la respuesta de la IA para la C2. Devuelve null si no tiene la forma pedida
+ * Valida la respuesta de la IA para la C2. Lee los campos cortos del esquema (`n`, `r`, `e`,
+ * `k`; ver `ESQUEMA_ADAPTAR_OFERTA`) o, si no vienen, los largos (`nombre`, `resumen`,
+ * `elementos`, `palabras_clave_que_faltan`). Devuelve null si no tiene la forma pedida
  * (sin nombre o sin lista de elementos). Además:
  * - descarta los ids de elementos que no existen en los datos enviados y los repetidos, con
  *   su motivo (no-invención, ver `leerElementosPropuestos`);
@@ -283,11 +278,12 @@ export function validarPropuestaVersion(
   contexto: { datosPersona: DatosPersonaIA; oferta: string },
 ): PropuestaVersion | null {
   if (!esObjeto(json)) return null;
-  const nombre = leerTexto(json.nombre, LIMITES_VERSION.nombre);
-  if (nombre === null || !Array.isArray(json.elementos)) return null;
+  const nombre = leerTexto(leerCampo(json, "n", "nombre"), LIMITES_VERSION.nombre);
+  const elementos = leerCampo(json, "e", "elementos");
+  if (nombre === null || !Array.isArray(elementos)) return null;
 
   const existentes = contexto.datosPersona.elementos.map((e) => e.id);
-  const propuestos = leerElementosPropuestos(json.elementos, existentes).slice(
+  const propuestos = leerElementosPropuestos(elementos, existentes).slice(
     0,
     LIMITES_VERSION.elementos,
   );
@@ -296,7 +292,7 @@ export function validarPropuestaVersion(
 
   const textoPersona = textoDeLaPersona(contexto.datosPersona);
   const palabrasQueFaltan = leerListaTextos(
-    json.palabras_clave_que_faltan,
+    leerCampo(json, "k", "palabras_clave_que_faltan"),
     LIMITES_PALABRAS_CLAVE.cantidad,
     LIMITES_PALABRAS_CLAVE.longitud,
   ).filter(
@@ -308,7 +304,7 @@ export function validarPropuestaVersion(
 
   return {
     nombre,
-    resumen: leerTexto(json.resumen, LIMITES_VERSION.resumen) ?? "",
+    resumen: leerTexto(leerCampo(json, "r", "resumen"), LIMITES_VERSION.resumen) ?? "",
     elementos: propuestos.map((e) => e.id),
     motivos,
     palabrasQueFaltan,

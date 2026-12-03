@@ -7,8 +7,8 @@ import {
   apareceEn,
   esObjeto,
   extraerJson,
-  filtrarIdsExistentes,
   idiomaConNivelCubierto,
+  leerCampo,
   leerIdiomaConNivel,
   leerElementosPropuestos,
   leerListaTextos,
@@ -73,21 +73,38 @@ describe("leerListaTextos", () => {
     expect(leerListaTextos(["a", "b", "c"], 2, 40)).toEqual(["a", "b"]));
 });
 
-describe("filtrarIdsExistentes", () => {
-  it("se queda con los ids que existen, en el orden propuesto", () =>
-    expect(filtrarIdsExistentes([B, A], [A, B])).toEqual([B, A]));
-  it("descarta ids inventados por la IA y lo que no es texto", () =>
-    expect(filtrarIdsExistentes([A, INVENTADO, 7, null, "no-es-id"], [A, B])).toEqual([A]));
-  it("límite: repetidos, espacios, lista vacía y algo que no es lista", () => {
-    expect(filtrarIdsExistentes([A, ` ${A} `, A], [A])).toEqual([A]);
-    expect(filtrarIdsExistentes([], [A])).toEqual([]);
-    expect(filtrarIdsExistentes([A], [])).toEqual([]);
-    expect(filtrarIdsExistentes({ id: A }, [A])).toEqual([]);
+describe("leerCampo", () => {
+  it("lee el campo por su nombre corto (C2.5)", () =>
+    expect(leerCampo({ n: "Corto", nombre: "Largo" }, "n", "nombre")).toBe("Corto"));
+  it("si no viene el corto, usa el largo; si no viene ninguno, undefined", () => {
+    expect(leerCampo({ nombre: "Largo" }, "n", "nombre")).toBe("Largo");
+    expect(leerCampo({ otro: 1 }, "n", "nombre")).toBeUndefined();
+  });
+  it("límite: un corto null o vacío cuenta como presente (no se mezcla con el largo)", () => {
+    expect(leerCampo({ n: null, nombre: "Largo" }, "n", "nombre")).toBeNull();
+    expect(leerCampo({ n: "", nombre: "Largo" }, "n", "nombre")).toBe("");
+    expect(leerCampo({}, "n", "nombre")).toBeUndefined();
   });
 });
 
 describe("leerElementosPropuestos", () => {
   const existentes = [A, B];
+
+  it("lee id y motivo con el nombre corto «m» del esquema (C2.5)", () =>
+    expect(
+      leerElementosPropuestos(
+        [
+          { id: B, m: " Usa React, que pide la oferta. " },
+          { id: A, m: "x".repeat(LONGITUD_MAXIMA_MOTIVO + 1) },
+          { id: INVENTADO, m: "Máster inventado." },
+          { id: B, m: "Repetido." },
+        ],
+        existentes,
+      ),
+    ).toEqual([
+      { id: B, motivo: "Usa React, que pide la oferta." },
+      { id: A, motivo: "x".repeat(LONGITUD_MAXIMA_MOTIVO) },
+    ]));
 
   it("lee id y motivo en el orden propuesto, recortando espacios", () =>
     expect(
@@ -325,6 +342,32 @@ describe("validarPropuestaVersion", () => {
     ],
     palabras_clave_que_faltan: ["Docker", "Kubernetes", "inglés"],
   };
+
+  it("acepta la forma corta del esquema (n, r, e con id y m, k) (C2.5)", () => {
+    const corta = {
+      n: "  Desarrolladora React ",
+      r: "Desarrolladora web con experiencia en React.",
+      e: [
+        { id: B, m: "Usa React, que pide la oferta." },
+        { id: INVENTADO, m: "Máster en Kubernetes." },
+        { id: A, m: "Desarrollo web con TypeScript." },
+        { id: B, m: "Repetido." },
+      ],
+      k: ["Docker", "Kubernetes", "inglés", "React", "Python"],
+    };
+    expect(validarPropuestaVersion(corta, contexto)).toEqual({
+      nombre: "Desarrolladora React",
+      resumen: "Desarrolladora web con experiencia en React.",
+      elementos: [B, A],
+      motivos: { [B]: "Usa React, que pide la oferta.", [A]: "Desarrollo web con TypeScript." },
+      palabrasQueFaltan: ["Docker", "Kubernetes", "inglés"],
+    });
+    // Forma corta con la lista antigua de ids.
+    expect(validarPropuestaVersion({ ...corta, e: [A, INVENTADO] }, contexto)?.elementos).toEqual([A]);
+    // Sin nombre o sin lista de elementos (ni corta ni larga) → no válida.
+    expect(validarPropuestaVersion({ ...corta, n: " " }, contexto)).toBeNull();
+    expect(validarPropuestaVersion({ n: "Nombre", r: "", k: [] }, contexto)).toBeNull();
+  });
 
   it("acepta una propuesta válida y conserva el orden propuesto y los motivos (C2.4)", () => {
     expect(validarPropuestaVersion(valida, contexto)).toEqual({

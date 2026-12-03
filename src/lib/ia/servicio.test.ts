@@ -13,7 +13,7 @@ import {
   promptAdaptarOferta,
   type PromptIA,
 } from "./prompts";
-import { esObjeto, filtrarIdsExistentes, validarPropuestaVersion } from "./respuestas";
+import { esObjeto, leerElementosPropuestos, validarPropuestaVersion } from "./respuestas";
 import { pedirPropuestaIA, type DependenciasIA } from "./servicio";
 
 const A = "11111111-1111-4111-8111-111111111111";
@@ -23,7 +23,10 @@ const prompt: PromptIA = { sistema: "reglas", usuario: "datos" };
 /** Validador de ejemplo: un resumen y una lista de ids de elementos que existen. */
 const validar = (json: unknown) => {
   if (!esObjeto(json) || typeof json.resumen !== "string") return null;
-  return { resumen: json.resumen, elementos: filtrarIdsExistentes(json.elementos, [A]) };
+  return {
+    resumen: json.resumen,
+    elementos: leerElementosPropuestos(json.elementos, [A]).map((e) => e.id),
+  };
 };
 
 /** IA y base de datos simuladas (sin red). */
@@ -161,13 +164,13 @@ describe("pedirPropuestaIA con la propuesta de adaptar a una oferta (C2.4)", () 
       respuesta: {
         ok: true,
         texto: JSON.stringify({
-          nombre: "Desarrolladora React",
-          resumen: "Desarrolladora web.",
-          elementos: [
-            { id: INVENTADO, motivo: "Máster inventado." },
-            { id: A, motivo: "Experiencia con React, que pide la oferta." },
+          n: "Desarrolladora React",
+          r: "Desarrolladora web.",
+          e: [
+            { id: INVENTADO, m: "Máster inventado." },
+            { id: A, m: "Experiencia con React, que pide la oferta." },
           ],
-          palabras_clave_que_faltan: [],
+          k: [],
         }),
       },
     });
@@ -191,7 +194,7 @@ describe("pedirPropuestaIA con la propuesta de adaptar a una oferta (C2.4)", () 
 
   it("respuesta sin nombre → mensaje de respuesta no válida, sin motivos", async () => {
     const deps = dependencias({
-      respuesta: { ok: true, texto: JSON.stringify({ elementos: [{ id: A, motivo: "React." }] }) },
+      respuesta: { ok: true, texto: JSON.stringify({ e: [{ id: A, m: "React." }] }) },
     });
     expect(
       await pedirPropuestaIA(
