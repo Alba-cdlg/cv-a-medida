@@ -1,78 +1,367 @@
-// Pruebas de la llamada a Gemini con `fetch` simulado: nunca sale a la red.
+// Pruebas de la llamada a Gemini (API de Interactions) con `fetch` simulado: nunca sale a la red.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { dependenciasIA, llamarGemini, TIEMPO_MAXIMO_MS } from "./cliente";
+import {
+  dependenciasIA,
+  ESPERAS_REINTENTO_MS,
+  llamarGemini,
+  REINTENTOS_MAXIMOS,
+  TIEMPO_MAXIMO_MS,
+} from "./cliente";
 import type { ClienteUsos } from "./limite";
+import { pedirPropuestaIA } from "./servicio";
 
-const prompt = { sistema: "reglas", usuario: "datos" };
+const CLAVE = "clave-secreta-de-prueba";
+const prompt = { sistema: "reglas del sistema", usuario: "Datos personales de Ana" };
 
-function respuestaGemini(texto: string, status = 200): Response {
+/** Interacción completada con un paso de pensamiento y la salida del modelo en dos trozos. */
+function interaccion(texto: string, status = "completed"): Response {
   return new Response(
-    JSON.stringify({ candidates: [{ content: { parts: [{ text: texto }] } }] }),
-    { status, headers: { "Content-Type": "application/json" } },
+    JSON.stringify({
+      id: "interaccion-1",
+      status,
+      steps: [
+        { type: "thought", content: [{ type: "text", text: "pensando…" }] },
+        {
+          type: "model_output",
+          content: [
+            { type: "text", text: texto.slice(0, 3) },
+            { type: "text", text: texto.slice(3) },
+          ],
+        },
+      ],
+    }),
+    { status: 200, headers: { "Content-Type": "application/json" } },
+  );
+}
+
+function errorHttp(status: number, mensaje = "fallo"): Response {
+  return new Response(JSON.stringify({ error: { code: status, message: mensaje } }), { status });
+}
+
+type Llamada = [string, RequestInit];
+
+function cuerpoEnviado(fetchFalso: ReturnType<typeof vi.fn>, n = 0): Record<string, unknown> {
+  const [, init] = fetchFalso.mock.calls[n] as unknown as Llamada;
+  return JSON.parse(String(init.body)) as Record<string, unknown>;
+}
+
+/** Simula una secuencia de respuestas (una por petición). */
+function fetchConRespuestas(...respuestas: (() => Response | Promise<Response>)[]) {
+  let i = 0;
+  return vi.fn(async () => {
+    const siguiente = respuestas[Math.min(i, respuestas.length - 1)];
+    i++;
+    return siguiente();
+  });
+}
+
+/** Gemini simulado que no responde nunca: solo termina cuando se aborta la petición. */
+function fetchColgado() {
+  return vi.fn(
+    (_url: string, init: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => reject(new DOMException("abort", "AbortError")));
+      }),
   );
 }
 
 beforeEach(() => {
-  vi.stubEnv("GEMINI_API_KEY", "clave-de-prueba");
-  vi.stubEnv("GEMINI_MODEL", "modelo-de-prueba");
+  vi.stubEnv("GEMINI_API_KEY", CLAVE);
+  vi.stubEnv("GEMINI_MODEL", "modelo-principal");
+  vi.stubEnv("GEMINI_MODEL_RESPALDO", "");
+  vi.stubEnv("NODE_ENV", "test");
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
-describe("llamarGemini", () => {
-  it("pide JSON con la clave en la cabecera y devuelve el texto", async () => {
-    const fetchFalso = vi.fn(async () => respuestaGemini('{"a": 1}'));
+describe("llamarGemini: petición y lectura de la respuesta", () => {
+  it("llama a Interactions pidiendo JSON, sin guardar y con la clave solo en la cabecera", async () => {
+    const fetchFalso = fetchConRespuestas(() => interaccion('{"a": 1}'));
     vi.stubGlobal("fetch", fetchFalso);
     expect(await llamarGemini(prompt)).toEqual({ ok: true, texto: '{"a": 1}' });
 
-    const [url, init] = fetchFalso.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toContain("/models/modelo-de-prueba:generateContent");
-    expect(url).not.toContain("clave-de-prueba");
-    expect(init.headers).toMatchObject({ "x-goog-api-key": "clave-de-prueba" });
-    expect(String(init.body)).toContain('"responseMimeType":"application/json"');
+    const [url, init] = fetchFalso.mock.calls[0] as unknown as Llamada;
+    expect(url).toBe("https://generativelanguage.googleapis.com/v1beta/interactions");
+    expect(init.method).toBe("POST");
+    expect(init.headers).toEqual({ "Content-Type": "application/json", "x-goog-api-key": CLAVE });
+    expect(String(init.body)).not.toContain(CLAVE);
+    expect(cuerpoEnviado(fetchFalso)).toEqual({
+      model: "modelo-principal",
+      system_instruction: "reglas del sistema",
+      input: "Datos personales de Ana",
+      response_format: { type: "text", mime_type: "application/json" },
+      store: false,
+    });
   });
 
-  it("error de cuota (429) → motivo «cuota»", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 429 })));
-    expect(await llamarGemini(prompt)).toEqual({ ok: false, motivo: "cuota" });
+  it("envía el id del modelo sin el prefijo models/", async () => {
+    vi.stubEnv("GEMINI_MODEL", "models/modelo-principal");
+    const fetchFalso = fetchConRespuestas(() => interaccion("{}"));
+    vi.stubGlobal("fetch", fetchFalso);
+    await llamarGemini(prompt);
+    expect(cuerpoEnviado(fetchFalso).model).toBe("modelo-principal");
   });
 
-  it("otro error HTTP o de red → motivo «error»", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
-    expect(await llamarGemini(prompt)).toEqual({ ok: false, motivo: "error" });
-    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("fetch failed"))));
-    expect(await llamarGemini(prompt)).toEqual({ ok: false, motivo: "error" });
-  });
-
-  it("tiempo agotado → motivo «tiempo» (máximo 30 s)", async () => {
-    expect(TIEMPO_MAXIMO_MS).toBe(30_000);
-    // Gemini simulado que no responde nunca: solo termina cuando se aborta la petición.
+  it("usa output_text si no hay steps model_output", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(
-        (_url: string, init: RequestInit) =>
-          new Promise<Response>((_resolve, reject) => {
-            init.signal?.addEventListener("abort", () => reject(init.signal?.reason));
-          }),
+      fetchConRespuestas(
+        () => new Response(JSON.stringify({ status: "completed", output_text: '{"b": 2}' })),
       ),
     );
-    expect(await llamarGemini(prompt, 10)).toEqual({ ok: false, motivo: "tiempo" });
+    expect(await llamarGemini(prompt)).toEqual({ ok: true, texto: '{"b": 2}' });
+  });
+
+  it("interacción no completada → motivo «error» sin reintentar", async () => {
+    const fetchFalso = fetchConRespuestas(() => interaccion('{"a": 1}', "failed"));
+    vi.stubGlobal("fetch", fetchFalso);
+    expect(await llamarGemini(prompt)).toEqual({ ok: false, motivo: "error" });
+    expect(fetchFalso).toHaveBeenCalledTimes(1);
+  });
+
+  it("límite: respuesta vacía o que no es JSON → motivo «error» sin romper", async () => {
+    vi.stubGlobal("fetch", fetchConRespuestas(() => new Response("{}", { status: 200 })));
+    expect(await llamarGemini(prompt)).toEqual({ ok: false, motivo: "error" });
+    vi.stubGlobal("fetch", fetchConRespuestas(() => new Response("<html>", { status: 200 })));
+    expect(await llamarGemini(prompt)).toEqual({ ok: false, motivo: "error" });
   });
 
   it("falta de clave → motivo «sin_clave» sin hacer ninguna petición", async () => {
     vi.stubEnv("GEMINI_API_KEY", "");
-    const fetchFalso = vi.fn(async () => respuestaGemini("{}"));
+    const fetchFalso = fetchConRespuestas(() => interaccion("{}"));
     vi.stubGlobal("fetch", fetchFalso);
     expect(await llamarGemini(prompt)).toEqual({ ok: false, motivo: "sin_clave" });
     expect(fetchFalso).not.toHaveBeenCalled();
   });
+});
 
-  it("límite: respuesta sin candidatos → texto vacío (luego no valida)", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
-    expect(await llamarGemini(prompt)).toEqual({ ok: true, texto: "" });
+describe("llamarGemini: reintentos", () => {
+  it("reintenta ante 503 y 429 con una espera corta y devuelve la respuesta", async () => {
+    vi.useFakeTimers();
+    const fetchFalso = fetchConRespuestas(
+      () => errorHttp(503),
+      () => errorHttp(429),
+      () => interaccion('{"ok": true}'),
+    );
+    vi.stubGlobal("fetch", fetchFalso);
+    const promesa = llamarGemini(prompt);
+    await vi.advanceTimersByTimeAsync(ESPERAS_REINTENTO_MS[0] - 1);
+    expect(fetchFalso).toHaveBeenCalledTimes(1);
+    await vi.runAllTimersAsync();
+    expect(await promesa).toEqual({ ok: true, texto: '{"ok": true}' });
+    expect(fetchFalso).toHaveBeenCalledTimes(3);
+  });
+
+  it("como máximo 2 reintentos: 429 persistente → motivo «cuota»", async () => {
+    vi.useFakeTimers();
+    const fetchFalso = fetchConRespuestas(() => errorHttp(429));
+    vi.stubGlobal("fetch", fetchFalso);
+    const promesa = llamarGemini(prompt);
+    await vi.runAllTimersAsync();
+    expect(await promesa).toEqual({ ok: false, motivo: "cuota" });
+    expect(REINTENTOS_MAXIMOS).toBe(2);
+    expect(fetchFalso).toHaveBeenCalledTimes(1 + REINTENTOS_MAXIMOS);
+  });
+
+  it("503 persistente → motivo «error»", async () => {
+    vi.useFakeTimers();
+    const fetchFalso = fetchConRespuestas(() => errorHttp(503));
+    vi.stubGlobal("fetch", fetchFalso);
+    const promesa = llamarGemini(prompt);
+    await vi.runAllTimersAsync();
+    expect(await promesa).toEqual({ ok: false, motivo: "error" });
+    expect(fetchFalso).toHaveBeenCalledTimes(3);
+  });
+
+  it("no reintenta otros errores (400, 404, 500) ni errores de red", async () => {
+    for (const status of [400, 404, 500]) {
+      const fetchFalso = fetchConRespuestas(() => errorHttp(status));
+      vi.stubGlobal("fetch", fetchFalso);
+      expect(await llamarGemini(prompt)).toEqual({ ok: false, motivo: "error" });
+      expect(fetchFalso).toHaveBeenCalledTimes(1);
+    }
+    const sinRed = vi.fn(async () => Promise.reject(new TypeError("fetch failed")));
+    vi.stubGlobal("fetch", sinRed);
+    expect(await llamarGemini(prompt)).toEqual({ ok: false, motivo: "error" });
+    expect(sinRed).toHaveBeenCalledTimes(1);
+  });
+
+  it("los reintentos cuentan como un solo uso del límite diario", async () => {
+    vi.useFakeTimers();
+    const fetchFalso = fetchConRespuestas(
+      () => errorHttp(503),
+      () => errorHttp(503),
+      () => interaccion('{"resumen": "Hola"}'),
+    );
+    vi.stubGlobal("fetch", fetchFalso);
+    const registrarUso = vi.fn(async () => true);
+    const promesa = pedirPropuestaIA(
+      prompt,
+      (json) => json,
+      {
+        contarUsosHoy: async () => 0,
+        registrarUso,
+        iaConfigurada: () => true,
+        llamar: (p) => llamarGemini(p),
+      },
+    );
+    await vi.runAllTimersAsync();
+    expect(await promesa).toEqual({ ok: true, datos: { resumen: "Hola" } });
+    expect(fetchFalso).toHaveBeenCalledTimes(3);
+    expect(registrarUso).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("llamarGemini: modelo de respaldo", () => {
+  beforeEach(() => {
+    vi.stubEnv("GEMINI_MODEL_RESPALDO", "modelo-respaldo");
+  });
+
+  it("tras agotar los reintentos por 503 prueba con el respaldo", async () => {
+    vi.useFakeTimers();
+    const fetchFalso = fetchConRespuestas(
+      () => errorHttp(503),
+      () => errorHttp(503),
+      () => errorHttp(503),
+      () => interaccion('{"r": 1}'),
+    );
+    vi.stubGlobal("fetch", fetchFalso);
+    const promesa = llamarGemini(prompt);
+    await vi.runAllTimersAsync();
+    expect(await promesa).toEqual({ ok: true, texto: '{"r": 1}' });
+    expect(fetchFalso).toHaveBeenCalledTimes(4);
+    expect(cuerpoEnviado(fetchFalso, 2).model).toBe("modelo-principal");
+    expect(cuerpoEnviado(fetchFalso, 3).model).toBe("modelo-respaldo");
+  });
+
+  it.each([404, 500, 502])("con %i del principal pasa directamente al respaldo", async (status) => {
+    const fetchFalso = fetchConRespuestas(() => errorHttp(status), () => interaccion('{"r": 1}'));
+    vi.stubGlobal("fetch", fetchFalso);
+    expect(await llamarGemini(prompt)).toEqual({ ok: true, texto: '{"r": 1}' });
+    expect(fetchFalso).toHaveBeenCalledTimes(2);
+    expect(cuerpoEnviado(fetchFalso, 1).model).toBe("modelo-respaldo");
+  });
+
+  it("con error de red del principal prueba el respaldo", async () => {
+    let i = 0;
+    const fetchFalso = vi.fn(async () => {
+      i++;
+      if (i === 1) throw new TypeError("fetch failed");
+      return interaccion('{"r": 1}');
+    });
+    vi.stubGlobal("fetch", fetchFalso);
+    expect(await llamarGemini(prompt)).toEqual({ ok: true, texto: '{"r": 1}' });
+    expect(fetchFalso).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([400, 401, 403])("con %i no usa el respaldo", async (status) => {
+    const fetchFalso = fetchConRespuestas(() => errorHttp(status), () => interaccion("{}"));
+    vi.stubGlobal("fetch", fetchFalso);
+    expect(await llamarGemini(prompt)).toEqual({ ok: false, motivo: "error" });
+    expect(fetchFalso).toHaveBeenCalledTimes(1);
+  });
+
+  it("si el respaldo también falla, devuelve su motivo", async () => {
+    vi.useFakeTimers();
+    const fetchFalso = fetchConRespuestas(() => errorHttp(404), () => errorHttp(429));
+    vi.stubGlobal("fetch", fetchFalso);
+    const promesa = llamarGemini(prompt);
+    await vi.runAllTimersAsync();
+    expect(await promesa).toEqual({ ok: false, motivo: "cuota" });
+    expect(fetchFalso).toHaveBeenCalledTimes(1 + 1 + REINTENTOS_MAXIMOS);
+  });
+
+  it("límite: respaldo igual al principal → no se repite la petición", async () => {
+    vi.stubEnv("GEMINI_MODEL_RESPALDO", "models/modelo-principal");
+    const fetchFalso = fetchConRespuestas(() => errorHttp(404));
+    vi.stubGlobal("fetch", fetchFalso);
+    expect(await llamarGemini(prompt)).toEqual({ ok: false, motivo: "error" });
+    expect(fetchFalso).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("llamarGemini: tope de 30 s", () => {
+  it("tiempo agotado → motivo «tiempo» al llegar a los 30 s", async () => {
+    expect(TIEMPO_MAXIMO_MS).toBe(30_000);
+    vi.useFakeTimers();
+    const fetchFalso = fetchColgado();
+    vi.stubGlobal("fetch", fetchFalso);
+    let resultado: unknown = null;
+    void llamarGemini(prompt).then((r) => (resultado = r));
+    await vi.advanceTimersByTimeAsync(TIEMPO_MAXIMO_MS - 1);
+    expect(resultado).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(resultado).toEqual({ ok: false, motivo: "tiempo" });
+  });
+
+  it("reintentos y respaldo comparten el mismo presupuesto de 30 s", async () => {
+    vi.stubEnv("GEMINI_MODEL_RESPALDO", "modelo-respaldo");
+    vi.useFakeTimers();
+    // El principal tarda 20 s en dar 503; el reintento se queda colgado hasta agotar el tiempo.
+    let i = 0;
+    const colgado = fetchColgado();
+    const fetchFalso = vi.fn(async (url: string, init: RequestInit) => {
+      i++;
+      if (i === 1) {
+        await new Promise((resolve) => setTimeout(resolve, 20_000));
+        return errorHttp(503);
+      }
+      return colgado(url, init);
+    });
+    vi.stubGlobal("fetch", fetchFalso);
+    let resultado: unknown = null;
+    void llamarGemini(prompt).then((r) => (resultado = r));
+    await vi.advanceTimersByTimeAsync(TIEMPO_MAXIMO_MS);
+    expect(resultado).toEqual({ ok: false, motivo: "tiempo" });
+    // Petición inicial y un reintento; no queda tiempo para el respaldo.
+    expect(fetchFalso).toHaveBeenCalledTimes(2);
+  });
+
+  it("límite: no reintenta si la espera no cabe en el tiempo que queda", async () => {
+    vi.useFakeTimers();
+    const fetchFalso = fetchConRespuestas(() => errorHttp(429));
+    vi.stubGlobal("fetch", fetchFalso);
+    const promesa = llamarGemini(prompt, ESPERAS_REINTENTO_MS[0]);
+    await vi.runAllTimersAsync();
+    expect(await promesa).toEqual({ ok: false, motivo: "cuota" });
+    expect(fetchFalso).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("llamarGemini: registro de errores", () => {
+  it("en desarrollo muestra código, modelo y mensaje, nunca la clave ni el prompt", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    const aviso = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.stubGlobal(
+      "fetch",
+      fetchConRespuestas(() => errorHttp(404, `Model not found (key ${CLAVE})`)),
+    );
+    expect(await llamarGemini(prompt)).toEqual({ ok: false, motivo: "error" });
+
+    expect(aviso).toHaveBeenCalledTimes(1);
+    const registro = [...aviso.mock.calls, ...error.mock.calls].flat().map(String).join("\n");
+    expect(registro).toContain("404");
+    expect(registro).toContain("modelo-principal");
+    expect(registro).toContain("Model not found");
+    expect(registro).not.toContain(CLAVE);
+    expect(registro).not.toContain(prompt.usuario);
+    expect(registro).not.toContain(prompt.sistema);
+  });
+
+  it.each(["production", "test"])("en %s no registra nada", async (entorno) => {
+    vi.stubEnv("NODE_ENV", entorno);
+    const aviso = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.stubGlobal("fetch", fetchConRespuestas(() => errorHttp(500, "Internal")));
+    expect(await llamarGemini(prompt)).toEqual({ ok: false, motivo: "error" });
+    expect(aviso).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
   });
 });
 
