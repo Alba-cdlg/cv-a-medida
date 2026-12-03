@@ -1,6 +1,7 @@
 import {
   contactoDelCv,
   elegirResumen,
+  elegirTitular,
   seccionesDelCv,
   textoEnlace,
   type ElementoCv,
@@ -19,6 +20,7 @@ type Props = { version: VersionCv; perfil: PerfilCv | null; elementos: ElementoC
  */
 export function VistaCv({ version, perfil, elementos }: Props) {
   const resumen = elegirResumen(version.resumen, perfil?.resumen ?? null);
+  const titular = elegirTitular(version.titular, perfil?.titular ?? null);
   const contacto = perfil ? contactoDelCv(perfil) : [];
   const secciones = seccionesDelCv(version.elementos, elementos);
   const plantilla: Plantilla = version.plantilla;
@@ -42,7 +44,7 @@ export function VistaCv({ version, perfil, elementos }: Props) {
     <article className={`cv cv-${plantilla}`} aria-label="Vista del CV">
       <header className="cv-cabecera">
         <h1 className="cv-nombre">{perfil?.nombre ?? version.nombre}</h1>
-        {perfil?.titular && <p className="cv-titular">{perfil.titular}</p>}
+        {titular && <p className="cv-titular">{titular}</p>}
         {!lateral && listaContacto}
       </header>
 

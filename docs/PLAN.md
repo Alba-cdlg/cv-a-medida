@@ -157,6 +157,26 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
   *Acepta si:* hay tests con la IA simulada para 400 de esquema → reintento sin esquema,
   400 de esquema que persiste → respaldo, y 503 en el principal → respaldo.
 
+- [ ] **C2.6. Adaptación real a la oferta.** (Detectado por la persona al probar la C2.5 con
+  Gemini real.)
+  - [x] **C2.6a. Titular y resumen adaptados.** En los CV generados el «Perfil» era idéntico
+    al resumen del perfil y el titular no cambiaba, incluso para una oferta de formadora. La
+    IA propone un resumen y un titular adaptados a la oferta usando solo lo que existe en los
+    datos de la persona (reordenar y destacar, sin inventar). Los dos se pueden editar antes
+    de guardar. La versión guarda titular propio (columna nueva en `versiones`, `schema.sql`);
+    si no lo hay, se usa el del perfil.
+    *Acepta si:* con la IA simulada, la propuesta trae titular y resumen, se validan, se
+    precargan en el formulario editable y el CV muestra los de la versión.
+  - [ ] **C2.6b. Selección y orden.** Con una oferta que pide «prototipos en Figma» quedó
+    fuera el curso «Diseño de interfaces con Figma», y con otra que pide «uso práctico de
+    herramientas de IA» quedó fuera «IA aplicada: agentes con Claude Code». Excluir lo que no
+    tiene relación, pero incluir siempre lo que coincide con algo que la oferta nombra
+    expresamente. En las aptitudes, primero las técnicas relacionadas con la oferta y los
+    idiomas al final. Añadir el test del tope de 30 s en el camino «400 de esquema → sin
+    esquema → respaldo» (nota de Testing en la C2.5).
+    *Acepta si:* hay tests con la IA simulada para el criterio de selección y el orden de
+    aptitudes, y el test del tope de 30 s.
+
 - [ ] **C3. Importar un CV.** En `/informacion/importar`: pego el texto de un CV → la IA
   propone perfil y elementos con tipo, fechas y etiquetas sugeridas → marco cuáles guardo.
   *Acepta si:* nada se guarda hasta que pulso "Guardar seleccionados".

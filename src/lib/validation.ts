@@ -377,6 +377,7 @@ export type Plantilla = (typeof PLANTILLAS)[number];
  */
 export const LIMITES_VERSION = {
   nombre: 100,
+  titular: LIMITES_PERFIL.titular,
   resumen: 2000,
   etiquetas: LIMITES_ELEMENTO.etiquetas,
   etiqueta: LIMITES_ELEMENTO.etiqueta,
@@ -389,6 +390,7 @@ export type DatosVersion = {
   nombre: string;
   plantilla: Plantilla;
   etiquetas: string[];
+  titular: string | null;
   resumen: string | null;
   elementos: string[];
 };
@@ -398,6 +400,7 @@ export type EntradaVersion = {
   nombre?: unknown;
   plantilla?: unknown;
   etiquetas?: unknown[];
+  titular?: unknown;
   resumen?: unknown;
   elementos?: unknown[];
 };
@@ -426,6 +429,10 @@ export function validarVersion(entrada: EntradaVersion): Resultado<DatosVersion>
   else if (etiquetas.some((e) => longitud(e) > LIMITES_VERSION.etiqueta))
     errores.etiquetas = `Cada etiqueta puede tener como máximo ${LIMITES_VERSION.etiqueta} caracteres.`;
 
+  const titular = texto(entrada.titular);
+  if (longitud(titular) > LIMITES_VERSION.titular)
+    errores.titular = `El titular no puede pasar de ${LIMITES_VERSION.titular} caracteres.`;
+
   const resumen = texto(entrada.resumen);
   if (longitud(resumen) > LIMITES_VERSION.resumen)
     errores.resumen = `El resumen no puede pasar de ${LIMITES_VERSION.resumen} caracteres.`;
@@ -443,7 +450,14 @@ export function validarVersion(entrada: EntradaVersion): Resultado<DatosVersion>
   if (Object.keys(errores).length > 0 || !esPlantilla(plantilla)) return { ok: false, errores };
   return {
     ok: true,
-    datos: { nombre, plantilla, etiquetas, resumen: resumen === "" ? null : resumen, elementos },
+    datos: {
+      nombre,
+      plantilla,
+      etiquetas,
+      titular: titular === "" ? null : titular,
+      resumen: resumen === "" ? null : resumen,
+      elementos,
+    },
   };
 }
 

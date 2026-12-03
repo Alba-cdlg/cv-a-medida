@@ -5,7 +5,7 @@ import { proponerVersion } from "@/app/versiones/nueva-con-ia/actions";
 import { FormularioVersion } from "@/components/FormularioVersion";
 import type { EstadoPropuestaOferta } from "@/lib/tipos";
 import { LIMITES_OFERTA } from "@/lib/validation";
-import type { GrupoParaElegir } from "@/lib/versiones";
+import { propuestaParaFormulario, type GrupoParaElegir } from "@/lib/versiones";
 
 type Props = { grupos: GrupoParaElegir[]; etiquetas: string[] };
 type Propuesta = NonNullable<EstadoPropuestaOferta["propuesta"]>;
@@ -104,12 +104,7 @@ export function AdaptarOferta({ grupos, etiquetas }: Props) {
             etiquetas={etiquetas}
             alTerminar={adaptarOtra}
             introduccion={<IntroPropuesta propuesta={propuesta} />}
-            propuesta={{
-              nombre: propuesta.nombre,
-              resumen: propuesta.resumen,
-              elementos: propuesta.elementos,
-              motivos: propuesta.motivos,
-            }}
+            propuesta={propuestaParaFormulario(propuesta)}
           />
         </section>
       )}
@@ -122,7 +117,8 @@ function IntroPropuesta({ propuesta }: { propuesta: Propuesta }) {
   return (
     <>
       <p className="ayuda-campo">
-        Revisa la propuesta: puedes cambiar el nombre, el resumen, los elementos y su orden. No se
+        Revisa la propuesta: puedes cambiar el nombre, el titular, el resumen, los elementos y su orden. El titular y el
+        resumen están adaptados a la oferta con tu información. No se
         guarda nada hasta que pulses «Guardar versión».
       </p>
 

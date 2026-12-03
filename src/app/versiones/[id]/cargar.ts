@@ -23,7 +23,7 @@ export const cargarCv = cache(async (id: string): Promise<DatosCv> => {
   const [version, perfil] = await Promise.all([
     supabase
       .from("versiones")
-      .select("id, nombre, plantilla, resumen, elementos")
+      .select("id, nombre, plantilla, titular, resumen, elementos")
       .eq("id", id)
       .eq("user_id", userId)
       .maybeSingle<VersionCv>(),

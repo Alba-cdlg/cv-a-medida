@@ -50,7 +50,8 @@ export type Elemento = {
 
 /**
  * Fila de la tabla `versiones`. `elementos` es la lista ordenada de ids de los elementos
- * incluidos (todos de la misma persona). `resumen` vacío = null.
+ * incluidos (todos de la misma persona). `resumen` y `titular` vacíos = null (en el CV se
+ * usan los del perfil).
  */
 export type Version = {
   id: string;
@@ -58,6 +59,7 @@ export type Version = {
   nombre: string;
   plantilla: Plantilla;
   etiquetas: string[];
+  titular: string | null;
   resumen: string | null;
   elementos: string[];
   creado_en: string;

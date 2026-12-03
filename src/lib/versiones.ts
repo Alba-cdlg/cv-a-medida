@@ -1,6 +1,7 @@
 // Lógica de las versiones del CV. Funciones puras: sin Supabase ni Next.
 
 import { agruparElementos, formatearPeriodo } from "@/lib/elementos";
+import type { PropuestaVersion } from "@/lib/ia/respuestas";
 import type { Elemento, EstadoFormulario } from "@/lib/tipos";
 import type { Plantilla, TipoElemento } from "@/lib/validation";
 
@@ -188,4 +189,56 @@ export function motivoDeElemento(
   if (!motivos || !Object.hasOwn(motivos, id)) return null;
   const motivo = motivos[id].trim();
   return motivo === "" ? null : motivo;
+}
+
+/**
+ * Valores con los que empieza el formulario de versión cuando viene de una propuesta de la
+ * IA. `motivos` (id → por qué lo propone la IA) solo se muestra: no se envía ni se guarda.
+ */
+export type PropuestaFormulario = {
+  nombre: string;
+  titular: string;
+  resumen: string;
+  elementos: string[];
+  motivos?: Record<string, string>;
+};
+
+/**
+ * Pasa una propuesta de la IA ya validada al formulario de versión (C2.6a): nombre, titular
+ * y resumen adaptados (editables) y los elementos en el orden propuesto, con sus motivos.
+ * Las palabras clave que faltan no van al formulario: solo se muestran como información.
+ */
+export function propuestaParaFormulario(propuesta: PropuestaVersion): PropuestaFormulario {
+  return {
+    nombre: propuesta.nombre,
+    titular: propuesta.titular,
+    resumen: propuesta.resumen,
+    elementos: [...propuesta.elementos],
+    motivos: { ...propuesta.motivos },
+  };
+}
+
+/** Estado inicial de los campos del editor de versión. */
+export type ValoresInicialesVersion = {
+  nombre: string;
+  titular: string;
+  resumen: string;
+  ajustes: AjustesSeleccion;
+  orden: string[];
+};
+
+/**
+ * Valores iniciales del editor de versión. Sin propuesta, todo vacío. Con propuesta, los
+ * textos se precargan (la persona puede cambiarlos antes de guardar) y sus elementos entran
+ * como marcados a mano, en el orden propuesto, para que se puedan desmarcar como cualquiera.
+ */
+export function valoresInicialesVersion(propuesta?: PropuestaFormulario): ValoresInicialesVersion {
+  if (!propuesta) return { nombre: "", titular: "", resumen: "", ajustes: SIN_AJUSTES, orden: [] };
+  return {
+    nombre: propuesta.nombre,
+    titular: propuesta.titular,
+    resumen: propuesta.resumen,
+    ajustes: { marcados: [...propuesta.elementos], desmarcados: [] },
+    orden: [...propuesta.elementos],
+  };
 }

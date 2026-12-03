@@ -157,8 +157,8 @@ create policy "elementos: borrar los propios" on public.elementos
   using ((select auth.uid()) = user_id);
 
 -- ---------------------------------------------------------------------------
--- B1 · Versiones del CV: nombre, plantilla, etiquetas elegidas, resumen propio y la
--- lista ORDENADA de ids de elementos incluidos. Los límites coinciden con
+-- B1 · Versiones del CV: nombre, plantilla, etiquetas elegidas, resumen y titular propios
+-- (C2.6a) y la lista ORDENADA de ids de elementos incluidos. Los límites coinciden con
 -- LIMITES_VERSION y PLANTILLAS de src/lib/validation.ts. Opcionales vacíos = null.
 -- ---------------------------------------------------------------------------
 
@@ -206,6 +206,14 @@ create table if not exists public.versiones (
   creado_en timestamptz not null default now(),
   actualizado_en timestamptz not null default now()
 );
+
+-- C2.6a · Titular propio de la versión (opcional; vacío = se usa el del perfil). Mismo límite
+-- que el titular de `perfiles` (LIMITES_VERSION.titular = LIMITES_PERFIL.titular = 150).
+-- Se añade con `alter table` para que también llegue a bases ya creadas.
+alter table public.versiones add column if not exists titular text;
+alter table public.versiones drop constraint if exists versiones_titular_check;
+alter table public.versiones add constraint versiones_titular_check
+  check (titular is null or char_length(titular) between 1 and 150);
 
 create index if not exists versiones_user_id_idx on public.versiones (user_id);
 

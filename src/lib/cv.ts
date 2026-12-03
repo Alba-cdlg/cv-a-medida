@@ -6,7 +6,17 @@ import type { Elemento, Perfil, Version } from "@/lib/tipos";
 import { TIPOS_ELEMENTO, type TipoElemento } from "@/lib/validation";
 
 /** Datos de cada tabla que necesita la vista del CV. */
-export type VersionCv = Pick<Version, "id" | "nombre" | "plantilla" | "resumen" | "elementos">;
+export type VersionCv = Pick<
+  Version,
+  "id" | "nombre" | "plantilla" | "titular" | "resumen" | "elementos"
+>;
+
+/** Texto propio si tiene algo más que espacios; si no, el de respaldo; si tampoco, null. */
+function textoPropioORespaldo(propio: string | null, respaldo: string | null): string | null {
+  if (propio !== null && propio.trim() !== "") return propio;
+  if (respaldo !== null && respaldo.trim() !== "") return respaldo;
+  return null;
+}
 export type PerfilCv = Omit<Perfil, "user_id" | "creado_en" | "actualizado_en">;
 export type ElementoCv = Pick<
   Elemento,
@@ -21,9 +31,18 @@ export function elegirResumen(
   resumenVersion: string | null,
   resumenPerfil: string | null,
 ): string | null {
-  if (resumenVersion !== null && resumenVersion.trim() !== "") return resumenVersion;
-  if (resumenPerfil !== null && resumenPerfil.trim() !== "") return resumenPerfil;
-  return null;
+  return textoPropioORespaldo(resumenVersion, resumenPerfil);
+}
+
+/**
+ * Titular que se muestra en el CV (C2.6a): el propio de la versión si tiene texto; si no, el
+ * del perfil; si ninguno tiene texto, `null` (el CV se muestra sin titular).
+ */
+export function elegirTitular(
+  titularVersion: string | null,
+  titularPerfil: string | null,
+): string | null {
+  return textoPropioORespaldo(titularVersion, titularPerfil);
 }
 
 export type SeccionCv<T> = { tipo: TipoElemento; nombre: string; elementos: T[] };

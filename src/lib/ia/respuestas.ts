@@ -249,6 +249,9 @@ export function leerElementosPropuestos(
 /** Propuesta de versión adaptada a una oferta (C2), ya validada. La persona la revisa. */
 export type PropuestaVersion = {
   nombre: string;
+  /** Titular adaptado a la oferta (C2.6a); "" si la IA no lo trae (se usará el del perfil). */
+  titular: string;
+  /** Resumen adaptado a la oferta; "" si la IA no lo trae (se usará el del perfil). */
   resumen: string;
   /** Ids de elementos que existen, sin repetir, en el orden propuesto. */
   elementos: string[];
@@ -262,13 +265,14 @@ export type PropuestaVersion = {
 };
 
 /**
- * Valida la respuesta de la IA para la C2. Lee los campos cortos del esquema (`n`, `r`, `e`,
- * `k`; ver `ESQUEMA_ADAPTAR_OFERTA`) o, si no vienen, los largos (`nombre`, `resumen`,
- * `elementos`, `palabras_clave_que_faltan`). Devuelve null si no tiene la forma pedida
+ * Valida la respuesta de la IA para la C2. Lee los campos cortos del esquema (`n`, `t`, `r`,
+ * `e`, `k`; ver `ESQUEMA_ADAPTAR_OFERTA`) o, si no vienen, los largos (`nombre`, `titular`,
+ * `resumen`, `elementos`, `palabras_clave_que_faltan`). Devuelve null si no tiene la forma pedida
  * (sin nombre o sin lista de elementos). Además:
  * - descarta los ids de elementos que no existen en los datos enviados y los repetidos, con
  *   su motivo (no-invención, ver `leerElementosPropuestos`);
- * - recorta nombre y resumen a los límites de una versión;
+ * - recorta nombre, titular y resumen a los límites de una versión; titular y resumen son
+ *   opcionales (si faltan, por ejemplo en respuestas sin esquema, quedan en "");
  * - de las palabras clave, se queda solo con las que aparecen en la oferta y no aparecen
  *   en la información de la persona, y descarta los idiomas con nivel MCER que la persona
  *   tiene con un nivel igual o superior (`idiomaConNivelCubierto`).
@@ -304,6 +308,7 @@ export function validarPropuestaVersion(
 
   return {
     nombre,
+    titular: leerTexto(leerCampo(json, "t", "titular"), LIMITES_VERSION.titular) ?? "",
     resumen: leerTexto(leerCampo(json, "r", "resumen"), LIMITES_VERSION.resumen) ?? "",
     elementos: propuestos.map((e) => e.id),
     motivos,

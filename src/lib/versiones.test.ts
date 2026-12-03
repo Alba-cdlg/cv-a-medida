@@ -13,6 +13,8 @@ import {
   ordenarIncluidos,
   ordenarSegun,
   preseleccionarElementos,
+  propuestaParaFormulario,
+  valoresInicialesVersion,
 } from "./versiones";
 
 const ID = {
@@ -239,5 +241,70 @@ describe("motivoDeElemento", () => {
     expect(motivoDeElemento(motivos, ID.ia)).toBeNull();
     expect(motivoDeElemento(motivos, "constructor")).toBeNull();
     expect(motivoDeElemento(motivos, "toString")).toBeNull();
+  });
+});
+
+describe("propuestaParaFormulario (C2.6a)", () => {
+  const propuesta = {
+    nombre: "Formadora web",
+    titular: "Formadora de desarrollo web",
+    resumen: "Formadora de HTML y CSS.",
+    elementos: [ID.ia, ID.web],
+    motivos: { [ID.ia]: "Docencia." },
+    palabrasQueFaltan: ["Moodle"],
+  };
+
+  it("pasa nombre, titular, resumen, elementos y motivos al formulario (sin palabras clave)", () =>
+    expect(propuestaParaFormulario(propuesta)).toEqual({
+      nombre: "Formadora web",
+      titular: "Formadora de desarrollo web",
+      resumen: "Formadora de HTML y CSS.",
+      elementos: [ID.ia, ID.web],
+      motivos: { [ID.ia]: "Docencia." },
+    }));
+
+  it("no comparte las listas con la propuesta (no la modifica)", () => {
+    const formulario = propuestaParaFormulario(propuesta);
+    formulario.elementos.push(ID.sin);
+    expect(propuesta.elementos).toEqual([ID.ia, ID.web]);
+  });
+
+  it("límite: propuesta sin titular ni resumen ni elementos", () =>
+    expect(
+      propuestaParaFormulario({ ...propuesta, titular: "", resumen: "", elementos: [], motivos: {} }),
+    ).toEqual({ nombre: "Formadora web", titular: "", resumen: "", elementos: [], motivos: {} }));
+});
+
+describe("valoresInicialesVersion (C2.6a)", () => {
+  it("sin propuesta, el formulario empieza vacío", () =>
+    expect(valoresInicialesVersion()).toEqual({
+      nombre: "",
+      titular: "",
+      resumen: "",
+      ajustes: SIN_AJUSTES,
+      orden: [],
+    }));
+
+  it("con propuesta, precarga titular y resumen y marca los elementos en el orden propuesto", () =>
+    expect(
+      valoresInicialesVersion({
+        nombre: "Formadora web",
+        titular: "Formadora de desarrollo web",
+        resumen: "Formadora de HTML y CSS.",
+        elementos: [ID.ia, ID.web],
+      }),
+    ).toEqual({
+      nombre: "Formadora web",
+      titular: "Formadora de desarrollo web",
+      resumen: "Formadora de HTML y CSS.",
+      ajustes: { marcados: [ID.ia, ID.web], desmarcados: [] },
+      orden: [ID.ia, ID.web],
+    }));
+
+  it("límite: propuesta sin titular ni elementos deja esos campos vacíos", () => {
+    const v = valoresInicialesVersion({ nombre: "N", titular: "", resumen: "", elementos: [] });
+    expect(v.titular).toBe("");
+    expect(v.ajustes).toEqual({ marcados: [], desmarcados: [] });
+    expect(v.orden).toEqual([]);
   });
 });
