@@ -107,6 +107,114 @@ export function textoDeLaPersona(datos: DatosPersonaIA): string {
   return partes.filter((p) => p !== "").join("\n");
 }
 
+/** Niveles del MCER de menor a mayor. */
+const NIVELES_MCER = ["a1", "a2", "b1", "b2", "c1", "c2"] as const;
+const NIVEL = "(a1|a2|b1|b2|c1|c2)";
+/** En los datos de la persona, estas expresiones cuentan como el nivel más alto (C2). */
+const NIVEL_NATIVO = "(nativ[oa]|bilingue|lengua materna)";
+/** Delante de un nivel indican una meta, no un nivel que la persona ya tiene. */
+const META_ANTES = /(?:^|[^\p{L}\p{N}])(?:preparando|preparar|preparo|llegar a|alcanzar|objetivo|obtener|conseguir|sacar)(?: (?:el|la|un|una|al|nivel|del))*[ :]*$/u;
+/** Detrás de un nivel indican que todavía no se tiene. */
+const META_DESPUES = /^ ?\(?(?:en preparacion|en curso|pendiente)/u;
+
+/** 0 = A1 … 5 = C2; «nativo/a», «bilingüe» y «lengua materna» = 5; cualquier otra cosa = -1. */
+function valorNivel(nivel: string): number {
+  if (new RegExp(`^${NIVEL_NATIVO}$`, "u").test(nivel)) return NIVELES_MCER.length - 1;
+  return (NIVELES_MCER as readonly string[]).indexOf(nivel);
+}
+
+/**
+ * Lee una palabra clave de idioma con nivel MCER (A1–C2). Formatos admitidos, sin distinguir
+ * mayúsculas ni tildes: «Inglés B1», «inglés nivel B1», «Inglés: B1», «Inglés (B1)»,
+ * «B1 de inglés», «nivel B1 de inglés». Devuelve el idioma normalizado (minúsculas, sin
+ * tildes) y el nivel (0 = A1 … 5 = C2), o null si la palabra no tiene ese formato.
+ */
+export function leerIdiomaConNivel(palabra: string): { idioma: string; nivel: number } | null {
+  const texto = normalizarParaBuscar(palabra.trim()).replace(/\s+/g, " ");
+  const directo = new RegExp(`^(\\p{L}+)[\\s:,(-]*(?:nivel[\\s:]*)?${NIVEL}\\)?$`, "u").exec(texto);
+  const inverso = new RegExp(`^(?:nivel )?${NIVEL} (?:de )?(\\p{L}+)$`, "u").exec(texto);
+  const idioma = directo ? directo[1] : inverso ? inverso[2] : null;
+  const nivel = directo ? directo[2] : inverso ? inverso[1] : null;
+  if (idioma === null || nivel === null || idioma === "nivel") return null;
+  return { idioma, nivel: valorNivel(nivel) };
+}
+
+/** Niveles (primer grupo con valor) de las coincidencias que no son una meta. */
+function nivelesReales(texto: string, patron: RegExp): string[] {
+  const niveles: string[] = [];
+  for (const m of texto.matchAll(patron)) {
+    const fin = m.index + m[0].length;
+    if (META_ANTES.test(texto.slice(Math.max(0, m.index - 40), m.index + 1))) continue;
+    if (META_DESPUES.test(texto.slice(fin))) continue;
+    const nivel = m[1] ?? m[2];
+    if (nivel !== undefined) niveles.push(nivel);
+  }
+  return niveles;
+}
+
+/**
+ * Nivel (0 = A1 … 5 = C2) que tiene la persona en `idioma` según sus datos, o -1 si no
+ * consta. Ante la duda prefiere «no consta» (la palabra clave sigue en la lista). Cuenta:
+ * - el idioma seguido de su nivel en la misma línea: «Inglés B2», «Inglés: nivel C1»,
+ *   «Inglés (B2)» (no se une un campo con el siguiente);
+ *   «nativo/a», «bilingüe» o «lengua materna» valen C2, pero solo separados por espacio,
+ *   «:» o «(» («Inglés, nativa en español» no cuenta);
+ * - el nivel seguido de «de» y el idioma: «B2 de inglés», «nivel C1 de inglés»;
+ * - en un elemento cuyo título es exactamente el idioma («Inglés»), el nivel MCER más bajo
+ *   que aparezca en él («Nivel B1, preparando el C1» → B1).
+ * Se ignoran los niveles que son una meta («preparando el C1», «llegar a C1», «C1 en curso»).
+ */
+function nivelDeLaPersona(idioma: string, datos: DatosPersonaIA): number {
+  const directo = new RegExp(
+    `(?:^|[^\\p{L}\\p{N}])${idioma}(?:[ \\t:,(-]*(?:nivel[ \\t:]*)?${NIVEL}|(?: ?[:(] ?| )(?:nivel:? ?)?${NIVEL_NATIVO})(?![\\p{L}\\p{N}])`,
+    "gu",
+  );
+  const inverso = new RegExp(
+    `(?:^|[^\\p{L}\\p{N}])(?:nivel )?${NIVEL} de ${idioma}(?![\\p{L}\\p{N}])`,
+    "gu",
+  );
+  const suelto = new RegExp(`(?:^|[^\\p{L}\\p{N}])${NIVEL}(?![\\p{L}\\p{N}])`, "gu");
+
+  const fragmentos: { texto: string; titulo: string | null }[] = [];
+  if (datos.perfil)
+    fragmentos.push({
+      texto: [datos.perfil.titular ?? "", datos.perfil.resumen ?? ""].join("\n"),
+      titulo: null,
+    });
+  for (const e of datos.elementos)
+    fragmentos.push({
+      texto: [e.titulo, e.entidad ?? "", e.descripcion ?? "", ...e.etiquetas].join("\n"),
+      titulo: e.titulo,
+    });
+
+  let maximo = -1;
+  for (const fragmento of fragmentos) {
+    const texto = normalizarParaBuscar(fragmento.texto).replace(/[ \t]+/g, " ");
+    const niveles = [...nivelesReales(texto, directo), ...nivelesReales(texto, inverso)].map(
+      valorNivel,
+    );
+    if (fragmento.titulo !== null && normalizarParaBuscar(fragmento.titulo.trim()) === idioma) {
+      const sueltos = nivelesReales(texto, suelto).map(valorNivel);
+      if (sueltos.length > 0) niveles.push(Math.min(...sueltos));
+    }
+    for (const nivel of niveles) maximo = Math.max(maximo, nivel);
+  }
+  return maximo;
+}
+
+/**
+ * Red de seguridad para las palabras clave que faltan: true si `palabra` es un idioma con
+ * nivel MCER (ver `leerIdiomaConNivel`) y los datos de la persona tienen ese mismo idioma
+ * con un nivel igual o superior. Si la persona tiene un nivel inferior, no consta nivel o es
+ * otro idioma, devuelve false (la palabra sigue faltando). No cubre otros formatos de nivel
+ * en la oferta (por ejemplo «inglés avanzado»): de esos se encarga la instrucción del prompt.
+ */
+export function idiomaConNivelCubierto(palabra: string, datos: DatosPersonaIA): boolean {
+  const pedido = leerIdiomaConNivel(palabra);
+  if (pedido === null) return false;
+  return nivelDeLaPersona(pedido.idioma, datos) >= pedido.nivel;
+}
+
 /** Máximos de la lista de palabras clave que faltan (C2). */
 export const LIMITES_PALABRAS_CLAVE = { cantidad: 30, longitud: 60 } as const;
 
@@ -126,7 +234,8 @@ export type PropuestaVersion = {
  * - descarta los ids de elementos que no existen en los datos enviados (no-invención);
  * - recorta nombre y resumen a los límites de una versión;
  * - de las palabras clave, se queda solo con las que aparecen en la oferta y no aparecen
- *   en la información de la persona.
+ *   en la información de la persona, y descarta los idiomas con nivel MCER que la persona
+ *   tiene con un nivel igual o superior (`idiomaConNivelCubierto`).
  */
 export function validarPropuestaVersion(
   json: unknown,
@@ -147,7 +256,12 @@ export function validarPropuestaVersion(
     json.palabras_clave_que_faltan,
     LIMITES_PALABRAS_CLAVE.cantidad,
     LIMITES_PALABRAS_CLAVE.longitud,
-  ).filter((p) => apareceEn(p, contexto.oferta) && !apareceEn(p, textoPersona));
+  ).filter(
+    (p) =>
+      apareceEn(p, contexto.oferta) &&
+      !apareceEn(p, textoPersona) &&
+      !idiomaConNivelCubierto(p, contexto.datosPersona),
+  );
 
   return {
     nombre,
