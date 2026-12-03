@@ -497,10 +497,34 @@ describe("validarVersion", () => {
         nombre: "Frontend junior",
         plantilla: "moderna",
         etiquetas: ["Web", "React"],
+        titular: null,
         resumen: null,
         elementos: [A, B],
       },
     });
+  });
+
+  it("guarda el titular propio sin espacios sobrantes; vacío o solo espacios = null (C2.6a)", () => {
+    const r = validarVersion({ ...valida, titular: "  Formadora en desarrollo web \r\n" });
+    expect(r.ok && r.datos.titular).toBe("Formadora en desarrollo web");
+    const vacio = validarVersion({ ...valida, titular: "   " });
+    expect(vacio.ok && vacio.datos.titular).toBeNull();
+    const noTexto = validarVersion({ ...valida, titular: 42 });
+    expect(noTexto.ok && noTexto.datos.titular).toBeNull();
+  });
+
+  it("límite del titular: igual al del perfil; acepta el máximo exacto y rechaza uno más", () => {
+    expect(LIMITES_VERSION.titular).toBe(LIMITES_PERFIL.titular);
+    const limite = validarVersion({ ...valida, titular: "t".repeat(LIMITES_VERSION.titular) });
+    expect(limite.ok && limite.datos.titular).toBe("t".repeat(LIMITES_VERSION.titular));
+    const pasado = validarVersion({ ...valida, titular: "t".repeat(LIMITES_VERSION.titular + 1) });
+    expect(pasado.ok).toBe(false);
+    if (!pasado.ok) {
+      expect(Object.keys(pasado.errores)).toEqual(["titular"]);
+      expect(pasado.errores.titular).toBe(
+        `El titular no puede pasar de ${LIMITES_VERSION.titular} caracteres.`,
+      );
+    }
   });
 
   it("pasa los ids a minúsculas y quita los repetidos, en el orden recibido", () => {

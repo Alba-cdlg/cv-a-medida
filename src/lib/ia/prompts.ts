@@ -154,19 +154,35 @@ export const INSTRUCCION_SELECCION =
   "nada.";
 
 /**
+ * C2.6a: titular y resumen deben adaptarse de verdad a la oferta (antes la IA copiaba los
+ * del perfil). Se reordena y se destaca lo que ya tiene la persona; nunca se inventa.
+ */
+export const INSTRUCCION_ADAPTAR_PERFIL =
+  "Titular y resumen adaptados a la oferta: el titular y el resumen actuales del perfil (en " +
+  "<datos_persona>) son solo material de partida. No los copies literalmente ni los dejes " +
+  "igual: escribe unos nuevos enfocados al puesto de la oferta. Para ello, elige, reordena y " +
+  "destaca lo que hay en <datos_persona> (perfil y elementos) que más encaja con los " +
+  "requisitos y las funciones de la oferta, y deja en segundo plano o quita lo que no tiene " +
+  "relación. Usa el vocabulario de la oferta solo cuando describa algo que la persona sí " +
+  "tiene según <datos_persona>. No inventes experiencia, títulos, tecnologías, cifras ni " +
+  "resultados, aunque la oferta los pida.";
+
+/**
  * Nombres cortos de los campos de la respuesta de la C2 (C2.5): cuanto más corto y sencillo
  * es el esquema, menos estados necesita el modelo para seguirlo.
  * - `n`: nombre de la versión.
+ * - `t`: titular adaptado a la oferta (C2.6a).
  * - `r`: resumen profesional.
  * - `e`: elementos elegidos, en orden; cada uno con `id` (id del elemento) y `m` (motivo).
  * - `k`: palabras clave de la oferta que faltan en los datos de la persona.
- * `respuestas.ts` también acepta los nombres largos (`nombre`, `resumen`, `elementos`,
+ * `respuestas.ts` también acepta los nombres largos (`nombre`, `titular`, `resumen`, `elementos`,
  * `motivo`, `palabras_clave_que_faltan`) por si un modelo responde así.
  */
 export const ESQUEMA_ADAPTAR_OFERTA: EsquemaJson = {
   type: "object",
   properties: {
     n: { type: "string" },
+    t: { type: "string" },
     r: { type: "string" },
     e: {
       type: "array",
@@ -178,15 +194,15 @@ export const ESQUEMA_ADAPTAR_OFERTA: EsquemaJson = {
     },
     k: { type: "array", items: { type: "string" } },
   },
-  required: ["n", "r", "e", "k"],
+  required: ["n", "t", "r", "e", "k"],
 };
 
 /** Formato de la respuesta de la C2 que se describe en el prompt (el mismo que el esquema). */
 export const FORMATO_ADAPTAR_OFERTA =
-  '{"n": "nombre de la versión", "r": "resumen", "e": [{"id": "id del elemento", "m": "motivo"}, "..."], "k": ["palabra clave que falta", "..."]}. ' +
-  'Campos: "n" = nombre de la versión (paso 1), "r" = resumen (paso 2), "e" = elementos ' +
-  'elegidos, cada uno con "id" (su id) y "m" (el motivo) (paso 3), "k" = palabras clave que ' +
-  "faltan (paso 4).";
+  '{"n": "nombre de la versión", "t": "titular", "r": "resumen", "e": [{"id": "id del elemento", "m": "motivo"}, "..."], "k": ["palabra clave que falta", "..."]}. ' +
+  'Campos: "n" = nombre de la versión (paso 1), "t" = titular adaptado (paso 2), "r" = resumen ' +
+  'adaptado (paso 3), "e" = elementos elegidos, cada uno con "id" (su id) y "m" (el motivo) ' +
+  '(paso 4), "k" = palabras clave que faltan (paso 5).';
 
 /**
  * Prompt de la C2: adaptar una versión del CV a una oferta. La oferta va como datos (nunca
@@ -201,10 +217,12 @@ export function promptAdaptarOferta(
     tarea: [
       "Tarea: adaptar el CV de la persona a la oferta de empleo que aparece en <oferta>.",
       `1) Propón un nombre corto para esta versión del CV (máximo ${LIMITES_VERSION.nombre} caracteres), por ejemplo el puesto de la oferta.`,
-      `2) Escribe un resumen profesional adaptado a la oferta (máximo ${LIMITES_VERSION.resumen} caracteres), en primera persona y en español de España, usando solo lo que aparece en <datos_persona>. No digas que la persona tiene experiencia, títulos o tecnologías que no aparezcan ahí aunque la oferta los pida.`,
-      "3) Elige los elementos de la trayectoria relevantes para la oferta, por su id, ordenados del más al menos relevante, y para cada uno indica el motivo. No incluyas ids que no estén en <datos_persona>.",
+      `2) Escribe un titular profesional adaptado a la oferta (una línea, máximo ${LIMITES_VERSION.titular} caracteres), que presente a la persona para este puesto usando solo lo que aparece en <datos_persona>.`,
+      `3) Escribe un resumen profesional adaptado a la oferta (máximo ${LIMITES_VERSION.resumen} caracteres), en primera persona y en español de España, usando solo lo que aparece en <datos_persona>. No digas que la persona tiene experiencia, títulos o tecnologías que no aparezcan ahí aunque la oferta los pida.`,
+      `   ${INSTRUCCION_ADAPTAR_PERFIL}`,
+      "4) Elige los elementos de la trayectoria relevantes para la oferta, por su id, ordenados del más al menos relevante, y para cada uno indica el motivo. No incluyas ids que no estén en <datos_persona>.",
       `   ${INSTRUCCION_SELECCION}`,
-      "4) Haz una lista de palabras clave de la oferta (tecnologías, herramientas, idiomas, titulaciones o competencias) que NO aparecen en <datos_persona>, escritas tal como aparecen en la oferta. Es solo información para la persona: no las uses en el nombre, el resumen ni en ningún otro campo. Si no falta ninguna, deja la lista vacía.",
+      "5) Haz una lista de palabras clave de la oferta (tecnologías, herramientas, idiomas, titulaciones o competencias) que NO aparecen en <datos_persona>, escritas tal como aparecen en la oferta. Es solo información para la persona: no las uses en el nombre, el titular, el resumen ni en ningún otro campo. Si no falta ninguna, deja la lista vacía.",
       `   ${INSTRUCCION_NIVELES}`,
     ].join("\n"),
     formatoRespuesta: FORMATO_ADAPTAR_OFERTA,

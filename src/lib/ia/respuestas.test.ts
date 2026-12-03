@@ -335,6 +335,7 @@ describe("validarPropuestaVersion", () => {
   const contexto = { datosPersona: PERSONA, oferta };
   const valida = {
     nombre: "  Desarrolladora React ",
+    titular: " Desarrolladora front-end con React ",
     resumen: "Desarrolladora web con experiencia en React.",
     elementos: [
       { id: B, motivo: "Usa React, que pide la oferta." },
@@ -346,6 +347,7 @@ describe("validarPropuestaVersion", () => {
   it("acepta la forma corta del esquema (n, r, e con id y m, k) (C2.5)", () => {
     const corta = {
       n: "  Desarrolladora React ",
+      t: "Desarrolladora front-end con React",
       r: "Desarrolladora web con experiencia en React.",
       e: [
         { id: B, m: "Usa React, que pide la oferta." },
@@ -357,6 +359,7 @@ describe("validarPropuestaVersion", () => {
     };
     expect(validarPropuestaVersion(corta, contexto)).toEqual({
       nombre: "Desarrolladora React",
+      titular: "Desarrolladora front-end con React",
       resumen: "Desarrolladora web con experiencia en React.",
       elementos: [B, A],
       motivos: { [B]: "Usa React, que pide la oferta.", [A]: "Desarrollo web con TypeScript." },
@@ -372,6 +375,7 @@ describe("validarPropuestaVersion", () => {
   it("acepta una propuesta válida y conserva el orden propuesto y los motivos (C2.4)", () => {
     expect(validarPropuestaVersion(valida, contexto)).toEqual({
       nombre: "Desarrolladora React",
+      titular: "Desarrolladora front-end con React",
       resumen: "Desarrolladora web con experiencia en React.",
       elementos: [B, A],
       motivos: { [B]: "Usa React, que pide la oferta.", [A]: "Desarrollo web con TypeScript." },
@@ -467,12 +471,31 @@ describe("validarPropuestaVersion", () => {
     );
     expect(r).toEqual({
       nombre: "n".repeat(LIMITES_VERSION.nombre),
+      titular: "",
       resumen: "",
       elementos: [],
       motivos: {},
       palabrasQueFaltan: ["Docker"],
     });
     expect(LIMITES_PALABRAS_CLAVE.cantidad).toBe(30);
+  });
+
+  it("titular adaptado (C2.6a): forma corta o larga, recortado al límite y opcional", () => {
+    const corta = { n: "Formadora web", t: "  Formadora de desarrollo web  ", r: "Resumen.", e: [A], k: [] };
+    expect(validarPropuestaVersion(corta, contexto)?.titular).toBe("Formadora de desarrollo web");
+    // Límite: el titular exacto se conserva y uno más largo se recorta.
+    const exacto = "t".repeat(LIMITES_VERSION.titular);
+    expect(validarPropuestaVersion({ ...corta, t: exacto }, contexto)?.titular).toBe(exacto);
+    expect(validarPropuestaVersion({ ...corta, t: exacto + "xyz" }, contexto)?.titular).toBe(exacto);
+    // Sin titular (respuestas antiguas o sin esquema), vacío o que no es texto: sigue siendo
+    // válida, sin titular propuesto.
+    const sinTitular = { n: corta.n, r: corta.r, e: corta.e, k: corta.k };
+    expect(validarPropuestaVersion(sinTitular, contexto)).toMatchObject({ nombre: "Formadora web", titular: "" });
+    expect(validarPropuestaVersion({ ...corta, t: "   " }, contexto)?.titular).toBe("");
+    expect(validarPropuestaVersion({ ...corta, t: 7 }, contexto)?.titular).toBe("");
+    // Forma larga («titular»), por si un modelo responde así.
+    const larga = { nombre: "Formadora web", titular: "Formadora de desarrollo web", elementos: [A] };
+    expect(validarPropuestaVersion(larga, contexto)?.titular).toBe("Formadora de desarrollo web");
   });
 
   it("se usa con validarRespuesta sobre el texto de la IA", () => {

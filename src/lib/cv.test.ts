@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contactoDelCv, elegirResumen, seccionesDelCv, textoEnlace } from "./cv";
+import { contactoDelCv, elegirResumen, elegirTitular, seccionesDelCv, textoEnlace } from "./cv";
 import type { TipoElemento } from "./validation";
 
 describe("elegirResumen", () => {
@@ -14,6 +14,21 @@ describe("elegirResumen", () => {
   it("sin ningún resumen devuelve null", () => {
     expect(elegirResumen(null, null)).toBeNull();
     expect(elegirResumen("", " ")).toBeNull();
+  });
+});
+
+describe("elegirTitular (C2.6a)", () => {
+  it("usa el titular propio de la versión si tiene texto", () =>
+    expect(elegirTitular("Formadora de desarrollo web", "Desarrolladora web")).toBe(
+      "Formadora de desarrollo web",
+    ));
+  it("sin titular propio (null) usa el del perfil", () =>
+    expect(elegirTitular(null, "Desarrolladora web")).toBe("Desarrolladora web"));
+  it("límite: un titular propio solo con espacios cuenta como vacío", () =>
+    expect(elegirTitular(" \n ", "Desarrolladora web")).toBe("Desarrolladora web"));
+  it("sin ningún titular devuelve null", () => {
+    expect(elegirTitular(null, null)).toBeNull();
+    expect(elegirTitular("", "  ")).toBeNull();
   });
 });
 

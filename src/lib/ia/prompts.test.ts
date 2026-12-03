@@ -8,11 +8,13 @@ import {
   datosPersonaParaIA,
   ESQUEMA_ADAPTAR_OFERTA,
   FORMATO_ADAPTAR_OFERTA,
+  INSTRUCCION_ADAPTAR_PERFIL,
   INSTRUCCION_NIVELES,
   INSTRUCCION_SELECCION,
   promptAdaptarOferta,
 } from "./prompts";
 import { LONGITUD_MAXIMA_MOTIVO } from "./respuestas";
+import { LIMITES_VERSION } from "@/lib/validation";
 
 const perfil: Perfil = {
   user_id: "99999999-9999-4999-8999-999999999999",
@@ -173,6 +175,7 @@ describe("promptAdaptarOferta", () => {
       type: "object",
       properties: {
         n: { type: "string" },
+        t: { type: "string" },
         r: { type: "string" },
         e: {
           type: "array",
@@ -184,7 +187,7 @@ describe("promptAdaptarOferta", () => {
         },
         k: { type: "array", items: { type: "string" } },
       },
-      required: ["n", "r", "e", "k"],
+      required: ["n", "t", "r", "e", "k"],
     });
     const texto = JSON.stringify(ESQUEMA_ADAPTAR_OFERTA);
     for (const prohibido of ["enum", "maxItems", "minItems", "maxLength", "additionalProperties"]) {
@@ -199,6 +202,26 @@ describe("promptAdaptarOferta", () => {
     for (const campo of Object.keys(item)) expect(FORMATO_ADAPTAR_OFERTA).toContain(`"${campo}":`);
     // Límite: sin los nombres largos antiguos.
     expect(FORMATO_ADAPTAR_OFERTA).not.toContain("palabras_clave_que_faltan");
+  });
+
+  it("pide titular y resumen adaptados a la oferta, sin copiar los del perfil ni inventar (C2.6a)", () => {
+    const prompt = promptAdaptarOferta(datos, "Buscamos formadora de desarrollo web.");
+    expect(prompt.sistema).toContain(INSTRUCCION_ADAPTAR_PERFIL);
+    expect(INSTRUCCION_ADAPTAR_PERFIL).toMatch(/solo material de partida/);
+    expect(INSTRUCCION_ADAPTAR_PERFIL).toMatch(/No los copies literalmente/);
+    expect(INSTRUCCION_ADAPTAR_PERFIL).toMatch(/elige, reordena y destaca/);
+    expect(INSTRUCCION_ADAPTAR_PERFIL).toMatch(
+      /vocabulario de la oferta solo cuando describa algo que la persona sí tiene/,
+    );
+    expect(INSTRUCCION_ADAPTAR_PERFIL).toMatch(
+      /No inventes experiencia, títulos, tecnologías, cifras ni resultados/,
+    );
+    expect(prompt.sistema).toContain(`máximo ${LIMITES_VERSION.titular} caracteres`);
+    expect(prompt.sistema).toMatch(/"t" = titular adaptado/);
+    // Titular y resumen actuales del perfil llegan como material (dentro de los datos).
+    const bloque = /<datos_persona>[\s\S]*<\/datos_persona>/.exec(prompt.usuario)?.[0] ?? "";
+    expect(bloque).toContain(perfil.titular ?? "");
+    expect(bloque).toContain(perfil.resumen ?? "");
   });
 
   it("límite: sin perfil ni elementos sigue mandando las reglas y la oferta", () => {

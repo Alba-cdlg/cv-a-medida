@@ -6,7 +6,12 @@ import {
   MENSAJE_RESPUESTA_NO_VALIDA,
 } from "./errores";
 import { LIMITE_DIARIO_IA } from "./limite";
-import { motivoDeElemento } from "@/lib/versiones";
+import {
+  motivoDeElemento,
+  propuestaParaFormulario,
+  valoresInicialesVersion,
+} from "@/lib/versiones";
+import { LIMITES_VERSION } from "@/lib/validation";
 import {
   ESQUEMA_ADAPTAR_OFERTA,
   datosPersonaParaIA,
@@ -203,5 +208,67 @@ describe("pedirPropuestaIA con la propuesta de adaptar a una oferta (C2.4)", () 
         deps,
       ),
     ).toEqual({ ok: false, error: MENSAJE_RESPUESTA_NO_VALIDA });
+  });
+});
+
+describe("pedirPropuestaIA: titular y resumen adaptados a la oferta (C2.6a)", () => {
+  const datosPersona = datosPersonaParaIA(
+    { titular: "Desarrolladora web", resumen: "Me gusta construir aplicaciones web." },
+    [
+      {
+        id: A,
+        tipo: "experiencia",
+        titulo: "Formadora de HTML y CSS",
+        entidad: null,
+        fecha_inicio: null,
+        fecha_fin: null,
+        descripcion: "Clases a grupos de adultos.",
+        etiquetas: [],
+      },
+    ],
+  );
+  const oferta = "Buscamos formadora de desarrollo web para cursos de HTML y CSS.";
+  const pedir = (respuesta: unknown) =>
+    pedirPropuestaIA(
+      promptAdaptarOferta(datosPersona, oferta),
+      (json) => validarPropuestaVersion(json, { datosPersona, oferta }),
+      dependencias({ respuesta: { ok: true, texto: JSON.stringify(respuesta) } }),
+    );
+
+  it("la propuesta trae titular y resumen, se validan y se precargan en el formulario", async () => {
+    const r = await pedir({
+      n: "Formadora web",
+      t: "  Formadora de desarrollo web (HTML y CSS)  ",
+      r: "Formadora de HTML y CSS con experiencia dando clases a grupos de adultos.",
+      e: [{ id: A, m: "Formación en HTML y CSS, que pide la oferta." }],
+      k: [],
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.datos.titular).toBe("Formadora de desarrollo web (HTML y CSS)");
+    expect(r.datos.resumen).toBe(
+      "Formadora de HTML y CSS con experiencia dando clases a grupos de adultos.",
+    );
+    const iniciales = valoresInicialesVersion(propuestaParaFormulario(r.datos));
+    expect(iniciales).toEqual({
+      nombre: "Formadora web",
+      titular: "Formadora de desarrollo web (HTML y CSS)",
+      resumen: "Formadora de HTML y CSS con experiencia dando clases a grupos de adultos.",
+      ajustes: { marcados: [A], desmarcados: [] },
+      orden: [A],
+    });
+  });
+
+  it("límite: un titular demasiado largo se recorta y la propuesta sigue siendo válida", async () => {
+    const r = await pedir({ n: "Formadora web", t: "x".repeat(LIMITES_VERSION.titular + 20), r: "R.", e: [A], k: [] });
+    expect(r.ok && r.datos.titular).toBe("x".repeat(LIMITES_VERSION.titular));
+  });
+
+  it("una respuesta sin titular (sin esquema) sigue siendo válida y el campo empieza vacío", async () => {
+    const r = await pedir({ nombre: "Formadora web", resumen: "Formadora de HTML y CSS.", elementos: [A] });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.datos.titular).toBe("");
+    expect(valoresInicialesVersion(propuestaParaFormulario(r.datos)).titular).toBe("");
   });
 });

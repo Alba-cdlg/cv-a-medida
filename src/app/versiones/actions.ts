@@ -16,12 +16,14 @@ export async function crearVersion(
   const valores = {
     nombre: texto(formData.get("nombre")),
     plantilla: texto(formData.get("plantilla")),
+    titular: texto(formData.get("titular")),
     resumen: texto(formData.get("resumen")),
   };
   const r = validarVersion({
     nombre: formData.get("nombre"),
     plantilla: formData.get("plantilla"),
     etiquetas: formData.getAll("etiquetas"),
+    titular: formData.get("titular"),
     resumen: formData.get("resumen"),
     elementos: formData.getAll("elementos"),
   });

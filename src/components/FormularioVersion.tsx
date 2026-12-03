@@ -13,7 +13,6 @@ import type { EstadoFormulario } from "@/lib/tipos";
 import { LIMITES_VERSION, PLANTILLAS, esPlantilla, type Plantilla } from "@/lib/validation";
 import {
   NOMBRES_PLANTILLA,
-  SIN_AJUSTES,
   alternarElemento,
   calcularSeleccion,
   claveEditorVersion,
@@ -21,20 +20,11 @@ import {
   motivoDeElemento,
   moverDentroDelTipo,
   ordenarSegun,
+  valoresInicialesVersion,
   type AjustesSeleccion,
   type GrupoParaElegir,
+  type PropuestaFormulario,
 } from "@/lib/versiones";
-
-/**
- * Valores con los que empieza el formulario (por ejemplo, la propuesta de la IA). `motivos`
- * (id → por qué lo propone la IA) solo se muestra: no se envía ni se guarda.
- */
-export type PropuestaFormulario = {
-  nombre: string;
-  resumen: string;
-  elementos: string[];
-  motivos?: Record<string, string>;
-};
 
 type Props = {
   grupos: GrupoParaElegir[];
@@ -126,15 +116,16 @@ function Editor({
   enviar,
   enviando,
 }: Props & { estado: EstadoFormulario; enviar: (datos: FormData) => void; enviando: boolean }) {
-  const [nombre, setNombre] = useState(propuesta?.nombre ?? "");
+  // Con propuesta, nombre, titular, resumen y elementos empiezan con ella (todo editable).
+  const [iniciales] = useState(() => valoresInicialesVersion(propuesta));
+  const [nombre, setNombre] = useState(iniciales.nombre);
   const [plantilla, setPlantilla] = useState<Plantilla>("clasica");
-  const [resumen, setResumen] = useState(propuesta?.resumen ?? "");
+  const [titular, setTitular] = useState(iniciales.titular);
+  const [resumen, setResumen] = useState(iniciales.resumen);
   const [elegidas, setElegidas] = useState<string[]>([]);
   // La propuesta entra como elementos marcados a mano: se pueden desmarcar como cualquiera.
-  const [ajustes, setAjustes] = useState<AjustesSeleccion>(
-    propuesta ? { marcados: propuesta.elementos, desmarcados: [] } : SIN_AJUSTES,
-  );
-  const [orden, setOrden] = useState<string[]>(propuesta?.elementos ?? []);
+  const [ajustes, setAjustes] = useState<AjustesSeleccion>(iniciales.ajustes);
+  const [orden, setOrden] = useState<string[]>(iniciales.orden);
 
   const todos = grupos.flatMap((g) => g.elementos);
   const seleccion = calcularSeleccion(todos, elegidas, ajustes);
@@ -223,6 +214,25 @@ function Editor({
           </select>
           {error("plantilla")}
         </div>
+      </div>
+
+      <div className="campo">
+        <label htmlFor="version-titular">Titular para esta versión</label>
+        <input
+          id="version-titular"
+          name="titular"
+          type="text"
+          autoComplete="off"
+          maxLength={LIMITES_VERSION.titular}
+          value={titular}
+          onChange={(e) => setTitular(e.target.value)}
+          aria-invalid={Boolean(errores.titular)}
+          aria-describedby={describe("titular", true)}
+        />
+        <p id="version-titular-ayuda" className="ayuda-campo">
+          Opcional. Si lo dejas vacío se usa el de tu perfil.
+        </p>
+        {error("titular")}
       </div>
 
       <div className="campo">
