@@ -490,6 +490,25 @@ textarea {
   font-size: 0.9rem;
 }
 
+/* Orden de los elementos (versión adaptada a una oferta) */
+.lista-orden {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding-left: 1.4rem;
+}
+
+.orden-elemento > span:first-child {
+  overflow-wrap: anywhere;
+}
+
+.orden-botones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.3rem;
+}
+
 /* Estados vacíos */
 .vacio {
   color: var(--tinta-suave);

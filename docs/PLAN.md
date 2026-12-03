@@ -92,12 +92,18 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
   *Acepta si:* los tests cubren límite superado, respuesta no válida y error de cuota con
   la IA simulada.
 
-- [ ] **C2. Adaptar a una oferta.** En `/versiones/nueva-con-ia`: pego el texto de una
+- [x] **C2. Adaptar a una oferta.** En `/versiones/nueva-con-ia`: pego el texto de una
   oferta → la IA propone nombre de versión, resumen adaptado, elementos a incluir (por id) y
   orden, y una lista de palabras clave de la oferta que **no** aparecen en mi información
   (para que yo decida, nunca para añadirlas). Reviso, cambio lo que quiera y guardo como
   versión normal.
   *Acepta si:* la propuesta solo usa elementos que existen y puedo editarla antes de guardar.
+
+- [ ] **C2.1. No guardar dos veces la misma propuesta.** (Detectado por Testing al revisar la C2.)
+  Tras guardar en `/versiones/nueva-con-ia`, el formulario vuelve a salir relleno con la
+  propuesta y es fácil guardarla dos veces sin querer. Al guardar, mostrar el aviso con el
+  enlace «Ver el CV» y ocultar la propuesta (o dejar claro que ya está guardada).
+  *Acepta si:* después de guardar no se puede volver a guardar la misma propuesta con un clic.
 
 - [ ] **C3. Importar un CV.** En `/informacion/importar`: pego el texto de un CV → la IA
   propone perfil y elementos con tipo, fechas y etiquetas sugeridas → marco cuáles guardo.

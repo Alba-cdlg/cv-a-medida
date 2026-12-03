@@ -1,6 +1,9 @@
 // Validación de lo que devuelve la IA (funciones puras). Nada de la IA se usa sin pasar
 // por aquí; si no es válido, se muestra un error amable y no se guarda nada.
 
+import { LIMITES_VERSION } from "@/lib/validation";
+import type { DatosPersonaIA } from "./prompts";
+
 /** Convierte el texto de la IA en JSON. Acepta que venga dentro de ```json ... ```. null si no es JSON. */
 export function extraerJson(texto: string): unknown {
   let limpio = texto.trim();
@@ -75,4 +78,81 @@ export function validarRespuesta<T>(texto: string, validar: (json: unknown) => T
   const json = extraerJson(texto);
   if (json === null) return null;
   return validar(json);
+}
+
+/** Texto en minúsculas y sin tildes, para buscar palabras sin que importen esos detalles. */
+function normalizarParaBuscar(valor: string): string {
+  return valor.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es");
+}
+
+/**
+ * true si `palabra` aparece en `texto` como palabra o expresión completa, sin distinguir
+ * mayúsculas ni tildes ("Java" no aparece en "JavaScript"; "node.js" sí en "Node.js").
+ */
+export function apareceEn(palabra: string, texto: string): boolean {
+  const buscada = normalizarParaBuscar(palabra.trim());
+  if (buscada === "") return false;
+  const escapada = buscada.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^\\p{L}\\p{N}])${escapada}(?=$|[^\\p{L}\\p{N}])`, "u").test(
+    normalizarParaBuscar(texto),
+  );
+}
+
+/** Todo el texto de los datos de la persona enviados a la IA, para buscar palabras en él. */
+export function textoDeLaPersona(datos: DatosPersonaIA): string {
+  const partes: string[] = [];
+  if (datos.perfil) partes.push(datos.perfil.titular ?? "", datos.perfil.resumen ?? "");
+  for (const e of datos.elementos)
+    partes.push(e.titulo, e.entidad ?? "", e.descripcion ?? "", ...e.etiquetas);
+  return partes.filter((p) => p !== "").join("\n");
+}
+
+/** Máximos de la lista de palabras clave que faltan (C2). */
+export const LIMITES_PALABRAS_CLAVE = { cantidad: 30, longitud: 60 } as const;
+
+/** Propuesta de versión adaptada a una oferta (C2), ya validada. La persona la revisa. */
+export type PropuestaVersion = {
+  nombre: string;
+  resumen: string;
+  /** Ids de elementos que existen, sin repetir, en el orden propuesto. */
+  elementos: string[];
+  /** Palabras clave de la oferta que no están en la información de la persona. Solo informativas. */
+  palabrasQueFaltan: string[];
+};
+
+/**
+ * Valida la respuesta de la IA para la C2. Devuelve null si no tiene la forma pedida
+ * (sin nombre o sin lista de elementos). Además:
+ * - descarta los ids de elementos que no existen en los datos enviados (no-invención);
+ * - recorta nombre y resumen a los límites de una versión;
+ * - de las palabras clave, se queda solo con las que aparecen en la oferta y no aparecen
+ *   en la información de la persona.
+ */
+export function validarPropuestaVersion(
+  json: unknown,
+  contexto: { datosPersona: DatosPersonaIA; oferta: string },
+): PropuestaVersion | null {
+  if (!esObjeto(json)) return null;
+  const nombre = leerTexto(json.nombre, LIMITES_VERSION.nombre);
+  if (nombre === null || !Array.isArray(json.elementos)) return null;
+
+  const existentes = contexto.datosPersona.elementos.map((e) => e.id);
+  const elementos = filtrarIdsExistentes(json.elementos, existentes).slice(
+    0,
+    LIMITES_VERSION.elementos,
+  );
+
+  const textoPersona = textoDeLaPersona(contexto.datosPersona);
+  const palabrasQueFaltan = leerListaTextos(
+    json.palabras_clave_que_faltan,
+    LIMITES_PALABRAS_CLAVE.cantidad,
+    LIMITES_PALABRAS_CLAVE.longitud,
+  ).filter((p) => apareceEn(p, contexto.oferta) && !apareceEn(p, textoPersona));
+
+  return {
+    nombre,
+    resumen: leerTexto(json.resumen, LIMITES_VERSION.resumen) ?? "",
+    elementos,
+    palabrasQueFaltan,
+  };
 }

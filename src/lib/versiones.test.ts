@@ -7,7 +7,10 @@ import {
   calcularSeleccion,
   claveEditorVersion,
   contarElementos,
+  gruposParaElegir,
+  moverDentroDelTipo,
   ordenarIncluidos,
+  ordenarSegun,
   preseleccionarElementos,
 } from "./versiones";
 
@@ -141,4 +144,83 @@ describe("claveEditorVersion", () => {
     expect(claveEditorVersion("nueva", { ok: true, valores: {} })).toBe("nueva"));
   it("con el estado inicial vacío no cambia", () =>
     expect(claveEditorVersion("nueva", {})).toBe("nueva"));
+});
+
+describe("ordenarSegun", () => {
+  it("ordena los ids según el orden propuesto, sin distinguir mayúsculas", () => {
+    expect(ordenarSegun(["a", "b", "c"], ["C", "a", "b"])).toEqual(["c", "a", "b"]);
+  });
+
+  it("deja al final, en su orden, los ids que no están en el orden propuesto", () => {
+    expect(ordenarSegun(["x", "a", "y", "b"], ["b", "a", "z"])).toEqual(["b", "a", "x", "y"]);
+  });
+
+  it("límite: sin orden o sin ids no cambia nada", () => {
+    expect(ordenarSegun(["b", "a"], [])).toEqual(["b", "a"]);
+    expect(ordenarSegun([], ["a"])).toEqual([]);
+  });
+});
+
+describe("moverDentroDelTipo", () => {
+  const tipos = new Map([
+    ["e1", "experiencia"],
+    ["f1", "formacion"],
+    ["e2", "experiencia"],
+    ["e3", "experiencia"],
+  ]);
+  const ids = ["e1", "f1", "e2", "e3"];
+
+  it("sube un elemento por encima del anterior de su mismo tipo", () => {
+    expect(moverDentroDelTipo(ids, tipos, "e2", -1)).toEqual(["e2", "f1", "e1", "e3"]);
+  });
+
+  it("baja un elemento por debajo del siguiente de su mismo tipo", () => {
+    expect(moverDentroDelTipo(ids, tipos, "e2", 1)).toEqual(["e1", "f1", "e3", "e2"]);
+  });
+
+  it("no hace nada con un id que no está y no modifica la lista recibida", () => {
+    expect(moverDentroDelTipo(ids, tipos, "zz", 1)).toEqual(ids);
+    moverDentroDelTipo(ids, tipos, "e2", -1);
+    expect(ids).toEqual(["e1", "f1", "e2", "e3"]);
+  });
+
+  it("límite: el primero no sube y el último de su tipo no baja", () => {
+    expect(moverDentroDelTipo(ids, tipos, "e1", -1)).toEqual(ids);
+    expect(moverDentroDelTipo(ids, tipos, "e3", 1)).toEqual(ids);
+    expect(moverDentroDelTipo(ids, tipos, "f1", 1)).toEqual(ids);
+  });
+});
+
+describe("gruposParaElegir", () => {
+  const base = { etiquetas: [], creado_en: "2026-01-01T00:00:00Z" };
+
+  it("agrupa por tipo en el orden del CV y prepara la línea de detalle", () => {
+    const grupos = gruposParaElegir([
+      { ...base, id: "c", tipo: "curso", titulo: "Curso", entidad: null, fecha_inicio: null, fecha_fin: null },
+      {
+        ...base,
+        id: "e",
+        tipo: "experiencia",
+        titulo: "Front-end",
+        entidad: "Empresa Ficticia",
+        fecha_inicio: "2024-01-01",
+        fecha_fin: null,
+        etiquetas: ["Web"],
+      },
+    ]);
+    expect(grupos.map((g) => g.tipo)).toEqual(["experiencia", "curso"]);
+    expect(grupos[0].elementos[0].meta).toMatch(/^Empresa Ficticia · .*actualidad$/);
+    expect(grupos[0].elementos[0].etiquetas).toEqual(["Web"]);
+  });
+
+  it("sin entidad ni fechas la línea de detalle queda vacía", () => {
+    const grupos = gruposParaElegir([
+      { ...base, id: "a", tipo: "aptitud", titulo: "Inglés", entidad: null, fecha_inicio: null, fecha_fin: null },
+    ]);
+    expect(grupos[0].elementos[0]).toEqual({ id: "a", titulo: "Inglés", meta: "", etiquetas: [] });
+  });
+
+  it("límite: sin elementos no hay grupos", () => {
+    expect(gruposParaElegir([])).toEqual([]);
+  });
 });

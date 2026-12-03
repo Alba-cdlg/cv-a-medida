@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { FormularioVersion, type GrupoParaElegir } from "@/components/FormularioVersion";
-import { agruparElementos, etiquetasDisponibles, formatearPeriodo } from "@/lib/elementos";
+import { FormularioVersion } from "@/components/FormularioVersion";
+import { etiquetasDisponibles } from "@/lib/elementos";
 import { obtenerSesion } from "@/lib/supabase/server";
 import type { Elemento, Version } from "@/lib/tipos";
-import { contarElementos, NOMBRES_PLANTILLA } from "@/lib/versiones";
+import { contarElementos, gruposParaElegir, NOMBRES_PLANTILLA } from "@/lib/versiones";
 
 export const metadata: Metadata = { title: "Versiones del CV · CV a Medida" };
 
@@ -31,16 +31,7 @@ export default async function PaginaVersiones() {
   ]);
 
   const elementos = trayectoria.data ?? [];
-  const grupos: GrupoParaElegir[] = agruparElementos(elementos).map((g) => ({
-    tipo: g.tipo,
-    nombre: g.nombre,
-    elementos: g.elementos.map((e) => ({
-      id: e.id,
-      titulo: e.titulo,
-      meta: [e.entidad, formatearPeriodo(e.fecha_inicio, e.fecha_fin)].filter(Boolean).join(" · "),
-      etiquetas: e.etiquetas,
-    })),
-  }));
+  const grupos = gruposParaElegir(elementos);
 
   return (
     <section>
@@ -48,6 +39,11 @@ export default async function PaginaVersiones() {
       <p className="ayuda-campo">
         Cada versión es una selección de tu trayectoria pensada para un tipo de puesto. Elige
         etiquetas para marcar sus elementos y ajusta la lista a mano.
+      </p>
+      <p>
+        <Link href="/versiones/nueva-con-ia" className="boton boton-secundario">
+          Adaptar a una oferta con IA
+        </Link>
       </p>
 
       <h2>Nueva versión</h2>

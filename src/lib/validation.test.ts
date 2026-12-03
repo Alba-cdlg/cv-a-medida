@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   LIMITES_ELEMENTO,
+  LIMITES_OFERTA,
   LIMITES_PERFIL,
   LIMITES_VERSION,
   esPlantilla,
@@ -14,6 +15,8 @@ import {
   validarAcceso,
   validarElemento,
   validarFiltroEtiqueta,
+  validarOferta,
+  validarOrden,
   validarPerfil,
   validarVersion,
 } from "./validation";
@@ -501,5 +504,66 @@ describe("validarVersion", () => {
 
     const etiquetaLarga = validarVersion({ ...valida, etiquetas: ["x".repeat(LIMITES_VERSION.etiqueta + 1)] });
     expect(etiquetaLarga.ok).toBe(false);
+  });
+});
+
+describe("validarOrden", () => {
+  const A = "11111111-1111-4111-8111-111111111111";
+  const B = "22222222-2222-4222-8222-222222222222";
+
+  it("acepta ids válidos en el orden recibido, en minúsculas y sin repetir", () => {
+    expect(validarOrden([B, A.toUpperCase(), B])).toEqual({ ok: true, datos: [B, A] });
+  });
+
+  it("rechaza valores que no son uuid", () => {
+    const r = validarOrden([A, "1; drop table"]);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errores.elementos).toMatch(/no es válido/);
+  });
+
+  it("límite: sin orden es válido y más del máximo no", () => {
+    expect(validarOrden([])).toEqual({ ok: true, datos: [] });
+    const muchos = Array.from(
+      { length: LIMITES_VERSION.elementos + 1 },
+      (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
+    );
+    expect(validarOrden(muchos).ok).toBe(false);
+    expect(validarOrden(muchos.slice(0, LIMITES_VERSION.elementos)).ok).toBe(true);
+  });
+});
+
+describe("validarOferta", () => {
+  const oferta = "Buscamos desarrolladora front-end con React y TypeScript.";
+
+  it("acepta una oferta y le quita los espacios de los extremos", () => {
+    expect(validarOferta(`  ${oferta}\n`)).toEqual({ ok: true, datos: oferta });
+  });
+
+  it("rechaza una oferta vacía, demasiado corta o que no es texto", () => {
+    expect(validarOferta("   ").ok).toBe(false);
+    expect(validarOferta(null).ok).toBe(false);
+    const corta = validarOferta("React");
+    expect(corta.ok).toBe(false);
+    if (!corta.ok) expect(corta.errores.oferta).toMatch(/demasiado corto/);
+  });
+
+  it("límite: exactamente el máximo pasa y uno más no", () => {
+    const justa = "a".repeat(LIMITES_OFERTA.maximo);
+    expect(validarOferta(justa).ok).toBe(true);
+    expect(validarOferta(`${justa}a`).ok).toBe(false);
+    expect(validarOferta("a".repeat(LIMITES_OFERTA.minimo)).ok).toBe(true);
+    expect(validarOferta("a".repeat(LIMITES_OFERTA.minimo - 1)).ok).toBe(false);
+  });
+
+  it("límite: los saltos \\r\\n cuentan como uno, igual que en el navegador", () => {
+    const parrafo = "b".repeat(99);
+    // 100 párrafos de 99 caracteres separados por saltos: 9999 caracteres con "\n".
+    const conSaltos = Array.from({ length: 100 }, () => parrafo).join("\r\n");
+    const r = validarOferta(conSaltos);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.datos).not.toContain("\r");
+      expect(longitud(r.datos)).toBe(LIMITES_OFERTA.maximo - 1);
+    }
   });
 });

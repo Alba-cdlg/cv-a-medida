@@ -1,8 +1,8 @@
 // Lógica de las versiones del CV. Funciones puras: sin Supabase ni Next.
 
-import { agruparElementos } from "@/lib/elementos";
+import { agruparElementos, formatearPeriodo } from "@/lib/elementos";
 import type { Elemento, EstadoFormulario } from "@/lib/tipos";
-import type { Plantilla } from "@/lib/validation";
+import type { Plantilla, TipoElemento } from "@/lib/validation";
 
 /** Nombre visible de cada plantilla. */
 export const NOMBRES_PLANTILLA: Record<Plantilla, string> = {
@@ -100,4 +100,78 @@ export function contarElementos(n: number): string {
 export function claveEditorVersion(claveAnterior: string, estado: EstadoFormulario): string {
   const id = estado.valores?.id;
   return estado.ok && id ? id : claveAnterior;
+}
+
+/**
+ * Ordena `ids` según `orden` (por ejemplo, el orden que propone la IA), sin distinguir
+ * mayúsculas. Los ids que no están en `orden` van al final, en el orden en que llegan. No
+ * añade ni quita ids: solo los reordena.
+ */
+export function ordenarSegun(ids: string[], orden: string[]): string[] {
+  const posicion = new Map<string, number>();
+  orden.forEach((id, i) => {
+    const clave = id.toLowerCase();
+    if (!posicion.has(clave)) posicion.set(clave, i);
+  });
+  const fuera = orden.length;
+  return ids
+    .map((id, i) => ({ id, i, p: posicion.get(id.toLowerCase()) ?? fuera }))
+    .sort((a, b) => a.p - b.p || a.i - b.i)
+    .map((x) => x.id);
+}
+
+/**
+ * Sube (`-1`) o baja (`1`) un elemento en la lista `ids`, cambiándolo de sitio con el
+ * elemento más cercano del mismo tipo (en el CV cada tipo es una sección aparte). Si no
+ * hay a dónde moverlo, o el id no está, devuelve la lista igual. No modifica la recibida.
+ */
+export function moverDentroDelTipo(
+  ids: string[],
+  tipoDe: ReadonlyMap<string, string>,
+  id: string,
+  direccion: -1 | 1,
+): string[] {
+  const lista = [...ids];
+  const desde = lista.indexOf(id);
+  if (desde === -1) return lista;
+  const tipo = tipoDe.get(id);
+  for (let j = desde + direccion; j >= 0 && j < lista.length; j += direccion) {
+    if (tipoDe.get(lista[j]) !== tipo) continue;
+    [lista[desde], lista[j]] = [lista[j], lista[desde]];
+    break;
+  }
+  return lista;
+}
+
+/** Elemento de la trayectoria tal como se muestra para elegirlo en una versión. */
+export type ElementoParaElegir = {
+  id: string;
+  titulo: string;
+  meta: string;
+  etiquetas: string[];
+};
+
+/** Elementos de un mismo tipo, ya ordenados como en el CV. */
+export type GrupoParaElegir = { tipo: TipoElemento; nombre: string; elementos: ElementoParaElegir[] };
+
+type ParaElegir = Pick<
+  Elemento,
+  "id" | "tipo" | "titulo" | "entidad" | "fecha_inicio" | "fecha_fin" | "etiquetas" | "creado_en"
+>;
+
+/**
+ * Agrupa la trayectoria por tipo (en el orden del CV) y prepara cada elemento para el
+ * formulario de versión: título, una línea con entidad y periodo, y sus etiquetas.
+ */
+export function gruposParaElegir(elementos: ParaElegir[]): GrupoParaElegir[] {
+  return agruparElementos(elementos).map((g) => ({
+    tipo: g.tipo,
+    nombre: g.nombre,
+    elementos: g.elementos.map((e) => ({
+      id: e.id,
+      titulo: e.titulo,
+      meta: [e.entidad, formatearPeriodo(e.fecha_inicio, e.fecha_fin)].filter(Boolean).join(" · "),
+      etiquetas: e.etiquetas,
+    })),
+  }));
 }

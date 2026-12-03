@@ -408,3 +408,58 @@ export function validarVersion(entrada: EntradaVersion): Resultado<DatosVersion>
     datos: { nombre, plantilla, etiquetas, resumen: resumen === "" ? null : resumen, elementos },
   };
 }
+
+/**
+ * Orden propuesto para los elementos de una versión (campo `orden` del formulario de la
+ * versión adaptada a una oferta). Opcional: sin valores, la versión usa el orden del CV.
+ * Ids en minúsculas y sin repetir, en el orden recibido. Solo indica el orden: los elementos
+ * incluidos son los de `validarVersion`, y los ids que no estén entre ellos se ignoran.
+ */
+export function validarOrden(valores: unknown[]): Resultado<string[]> {
+  if (!valores.every(esUuid))
+    return {
+      ok: false,
+      errores: { elementos: "El orden de los elementos no es válido. Recarga la página y vuelve a probar." },
+    };
+  const orden = [...new Set(valores.map((id) => id.toLowerCase()))];
+  if (orden.length > LIMITES_VERSION.elementos)
+    return {
+      ok: false,
+      errores: { elementos: `Puedes incluir como máximo ${LIMITES_VERSION.elementos} elementos.` },
+    };
+  return { ok: true, datos: orden };
+}
+
+// ---------------------------------------------------------------------------
+// Oferta de empleo para adaptar una versión con IA (no se guarda)
+// ---------------------------------------------------------------------------
+
+/** Límites del texto de una oferta pegada para la IA. */
+export const LIMITES_OFERTA = {
+  minimo: 30,
+  maximo: 10000,
+} as const;
+
+/**
+ * Texto de la oferta pegado por la persona. Normaliza los saltos de línea (como `texto`)
+ * para que la longitud coincida con la que cuenta el `maxLength` del navegador.
+ */
+export function validarOferta(valor: unknown): Resultado<string> {
+  const oferta = texto(valor);
+  if (oferta === "")
+    return { ok: false, errores: { oferta: "Pega el texto de la oferta de empleo." } };
+  const n = longitud(oferta);
+  if (n < LIMITES_OFERTA.minimo)
+    return {
+      ok: false,
+      errores: {
+        oferta: `El texto es demasiado corto para una oferta: pega al menos ${LIMITES_OFERTA.minimo} caracteres.`,
+      },
+    };
+  if (n > LIMITES_OFERTA.maximo)
+    return {
+      ok: false,
+      errores: { oferta: `La oferta no puede pasar de ${LIMITES_OFERTA.maximo} caracteres.` },
+    };
+  return { ok: true, datos: oferta };
+}
