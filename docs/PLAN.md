@@ -92,6 +92,20 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
   *Acepta si:* los tests cubren límite superado, respuesta no válida y error de cuota con
   la IA simulada.
 
+- [x] **C1.1. Cliente de IA con la API de Interactions.** (Detectado por la persona al probar
+  la C2: `generateContent` da 404 con los modelos actuales y hay 503 por alta demanda.)
+  - `src/lib/ia/cliente.ts` usa `POST /v1beta/interactions` con el modelo de `GEMINI_MODEL`,
+    pidiendo la respuesta en JSON.
+  - Ante 503 y 429 reintenta como máximo 2 veces con una espera corta, sin pasar de 30 s en
+    total; los reintentos cuentan como un solo uso del límite diario.
+  - Si el modelo principal sigue fallando, prueba con `GEMINI_MODEL_RESPALDO`.
+  - Solo en desarrollo, muestra en la terminal del servidor el código y el mensaje del
+    error, nunca la clave.
+  - Actualizar `.env.example` y los tests con la IA simulada.
+  *Acepta si:* los tests cubren la petición a Interactions, la lectura de la respuesta,
+  los reintentos, el respaldo, el tope de 30 s, un solo uso por petición y que el registro
+  en desarrollo no incluye la clave.
+
 - [x] **C2. Adaptar a una oferta.** En `/versiones/nueva-con-ia`: pego el texto de una
   oferta → la IA propone nombre de versión, resumen adaptado, elementos a incluir (por id) y
   orden, y una lista de palabras clave de la oferta que **no** aparecen en mi información
