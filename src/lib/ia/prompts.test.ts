@@ -6,9 +6,12 @@ import {
   INSTRUCCION_NO_INVENTAR,
   construirPrompt,
   datosPersonaParaIA,
+  ESQUEMA_ADAPTAR_OFERTA,
   INSTRUCCION_NIVELES,
+  INSTRUCCION_SELECCION,
   promptAdaptarOferta,
 } from "./prompts";
+import { LONGITUD_MAXIMA_MOTIVO } from "./respuestas";
 
 const perfil: Perfil = {
   user_id: "99999999-9999-4999-8999-999999999999",
@@ -104,6 +107,12 @@ describe("construirPrompt", () => {
     expect(prompt.usuario).toBe("");
     expect(prompt.sistema).toContain(INSTRUCCION_NO_INVENTAR);
   });
+
+  it("sin esquema no añade el campo; con esquema lo pasa tal cual", () => {
+    expect(construirPrompt({ tarea: "T.", formatoRespuesta: "{}" })).not.toHaveProperty("esquema");
+    const esquema = { type: "object" as const, properties: { a: { type: "string" as const } } };
+    expect(construirPrompt({ tarea: "T.", formatoRespuesta: "{}", esquema }).esquema).toBe(esquema);
+  });
 });
 
 describe("promptAdaptarOferta", () => {
@@ -135,6 +144,41 @@ describe("promptAdaptarOferta", () => {
     expect(INSTRUCCION_NIVELES).toMatch(/A1, A2, B1, B2, C1 y C2/);
     expect(INSTRUCCION_NIVELES).toMatch(/básico, intermedio, avanzado/);
     expect(INSTRUCCION_NIVELES).toMatch(/nivel de la persona es inferior/);
+  });
+
+  it("pide solo los elementos relevantes, con un criterio estable y un motivo por elemento (C2.4)", () => {
+    const prompt = promptAdaptarOferta(datos, "Buscamos desarrolladora React.");
+    expect(prompt.sistema).toContain(INSTRUCCION_SELECCION);
+    expect(INSTRUCCION_SELECCION).toMatch(/solo los elementos claramente relevantes/);
+    expect(INSTRUCCION_SELECCION).toMatch(
+      /requisitos, las funciones, las tecnologías o herramientas o el sector de la oferta/,
+    );
+    expect(INSTRUCCION_SELECCION).toMatch(/experiencia en otro sector/);
+    expect(INSTRUCCION_SELECCION).toMatch(/formación sin relación/);
+    expect(INSTRUCCION_SELECCION).toMatch(/salvo que la oferta los pida/);
+    expect(INSTRUCCION_SELECCION).toMatch(/No se trata de incluir cuantos más mejor/);
+    expect(INSTRUCCION_SELECCION).toContain(`máximo ${LONGITUD_MAXIMA_MOTIVO} caracteres`);
+    // El motivo no puede inventar: solo datos del elemento y de la oferta.
+    expect(INSTRUCCION_SELECCION).toMatch(/solo puede citar datos que aparezcan en ese elemento y en <oferta>/);
+    expect(prompt.sistema).toContain('"elementos": [{"id": "id", "motivo": "frase breve"}');
+    expect(prompt.sistema).toMatch(/ordenados del más al menos relevante/);
+  });
+
+  it("manda un esquema sencillo con todo obligatorio y cada elemento con id y motivo", () => {
+    const prompt = promptAdaptarOferta(datos, "Buscamos desarrolladora React.");
+    expect(prompt.esquema).toBe(ESQUEMA_ADAPTAR_OFERTA);
+    expect(ESQUEMA_ADAPTAR_OFERTA.required).toEqual([
+      "nombre",
+      "resumen",
+      "elementos",
+      "palabras_clave_que_faltan",
+    ]);
+    expect(ESQUEMA_ADAPTAR_OFERTA.properties?.elementos.items).toEqual({
+      type: "object",
+      properties: { id: { type: "string" }, motivo: { type: "string" } },
+      required: ["id", "motivo"],
+      additionalProperties: false,
+    });
   });
 
   it("límite: sin perfil ni elementos sigue mandando las reglas y la oferta", () => {

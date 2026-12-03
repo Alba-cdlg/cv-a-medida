@@ -6,8 +6,14 @@ import {
   MENSAJE_RESPUESTA_NO_VALIDA,
 } from "./errores";
 import { LIMITE_DIARIO_IA } from "./limite";
-import type { PromptIA } from "./prompts";
-import { esObjeto, filtrarIdsExistentes } from "./respuestas";
+import { motivoDeElemento } from "@/lib/versiones";
+import {
+  ESQUEMA_ADAPTAR_OFERTA,
+  datosPersonaParaIA,
+  promptAdaptarOferta,
+  type PromptIA,
+} from "./prompts";
+import { esObjeto, filtrarIdsExistentes, validarPropuestaVersion } from "./respuestas";
 import { pedirPropuestaIA, type DependenciasIA } from "./servicio";
 
 const A = "11111111-1111-4111-8111-111111111111";
@@ -121,5 +127,78 @@ describe("pedirPropuestaIA", () => {
       error: MENSAJE_IA_NO_DISPONIBLE,
     });
     expect(sinRegistro.llamar).not.toHaveBeenCalled();
+  });
+});
+
+describe("pedirPropuestaIA con la propuesta de adaptar a una oferta (C2.4)", () => {
+  const B = "22222222-2222-4222-8222-222222222222";
+  const datosPersona = datosPersonaParaIA(null, [
+    {
+      id: A,
+      tipo: "experiencia",
+      titulo: "Desarrolladora React",
+      entidad: null,
+      fecha_inicio: null,
+      fecha_fin: null,
+      descripcion: null,
+      etiquetas: [],
+    },
+    {
+      id: B,
+      tipo: "experiencia",
+      titulo: "Atención al cliente",
+      entidad: null,
+      fecha_inicio: null,
+      fecha_fin: null,
+      descripcion: null,
+      etiquetas: [],
+    },
+  ]);
+  const oferta = "Buscamos desarrolladora React.";
+
+  it("valida los motivos con la IA simulada (descarta los de ids inexistentes) y se muestran", async () => {
+    const deps = dependencias({
+      respuesta: {
+        ok: true,
+        texto: JSON.stringify({
+          nombre: "Desarrolladora React",
+          resumen: "Desarrolladora web.",
+          elementos: [
+            { id: INVENTADO, motivo: "Máster inventado." },
+            { id: A, motivo: "Experiencia con React, que pide la oferta." },
+          ],
+          palabras_clave_que_faltan: [],
+        }),
+      },
+    });
+    const r = await pedirPropuestaIA(
+      promptAdaptarOferta(datosPersona, oferta),
+      (json) => validarPropuestaVersion(json, { datosPersona, oferta }),
+      deps,
+    );
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.datos.elementos).toEqual([A]);
+    expect(r.datos.motivos).toEqual({ [A]: "Experiencia con React, que pide la oferta." });
+    // Lo que muestra la pantalla junto a cada elemento:
+    expect(motivoDeElemento(r.datos.motivos, A)).toBe("Experiencia con React, que pide la oferta.");
+    expect(motivoDeElemento(r.datos.motivos, INVENTADO)).toBeNull();
+    // Un elemento que la IA no propuso (la persona lo marca a mano) no lleva motivo.
+    expect(motivoDeElemento(r.datos.motivos, B)).toBeNull();
+    // Se envía el esquema de la respuesta junto con el prompt.
+    expect(deps.llamar.mock.calls[0]).toEqual([expect.objectContaining({ esquema: ESQUEMA_ADAPTAR_OFERTA })]);
+  });
+
+  it("respuesta sin nombre → mensaje de respuesta no válida, sin motivos", async () => {
+    const deps = dependencias({
+      respuesta: { ok: true, texto: JSON.stringify({ elementos: [{ id: A, motivo: "React." }] }) },
+    });
+    expect(
+      await pedirPropuestaIA(
+        promptAdaptarOferta(datosPersona, oferta),
+        (json) => validarPropuestaVersion(json, { datosPersona, oferta }),
+        deps,
+      ),
+    ).toEqual({ ok: false, error: MENSAJE_RESPUESTA_NO_VALIDA });
   });
 });

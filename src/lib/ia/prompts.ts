@@ -4,9 +4,27 @@
 
 import type { Elemento, Perfil } from "@/lib/tipos";
 import { LIMITES_VERSION } from "@/lib/validation";
+import { LONGITUD_MAXIMA_MOTIVO } from "./respuestas";
 
-/** Lo que se manda a Gemini: instrucciones de sistema y mensaje con los datos. */
-export type PromptIA = { sistema: string; usuario: string };
+/** Esquema JSON (subconjunto que admite Gemini en `response_format.schema`). */
+export type EsquemaJson = {
+  type: "string" | "number" | "integer" | "boolean" | "object" | "array" | "null";
+  properties?: Record<string, EsquemaJson>;
+  required?: string[];
+  additionalProperties?: boolean;
+  items?: EsquemaJson;
+  minItems?: number;
+  maxItems?: number;
+  enum?: string[];
+  description?: string;
+};
+
+/**
+ * Lo que se manda a Gemini: instrucciones de sistema, mensaje con los datos y, si la tarea
+ * lo trae, el esquema JSON de la respuesta. El esquema no sustituye a la validación de
+ * `respuestas.ts`.
+ */
+export type PromptIA = { sistema: string; usuario: string; esquema?: EsquemaJson };
 
 /** Datos de la persona que sí pueden ir a la IA. */
 export type DatosPersonaIA = {
@@ -80,6 +98,8 @@ export type EntradaPrompt = {
   oferta?: string;
   /** Texto pegado por la persona (por ejemplo, un CV para importar). */
   texto?: string;
+  /** Esquema JSON de la respuesta (opcional). */
+  esquema?: EsquemaJson;
 };
 
 /** Prompt base: tarea + reglas de no inventar, ids y JSON + solo los datos indicados. */
@@ -100,7 +120,9 @@ export function construirPrompt(entrada: EntradaPrompt): PromptIA {
   if (entrada.oferta !== undefined) bloques.push(encerrar("oferta", entrada.oferta.trim()));
   if (entrada.texto !== undefined) bloques.push(encerrar("texto", entrada.texto.trim()));
 
-  return { sistema, usuario: bloques.join("\n\n") };
+  const prompt: PromptIA = { sistema, usuario: bloques.join("\n\n") };
+  if (entrada.esquema) prompt.esquema = entrada.esquema;
+  return prompt;
 }
 
 /**
@@ -116,8 +138,47 @@ export const INSTRUCCION_NIVELES =
   "o si el nivel de la persona es inferior al pedido.";
 
 /**
+ * C2.4: criterio estable para elegir elementos. Solo los claramente relevantes, no «cuantos
+ * más mejor», y cada uno con un motivo que solo cite datos del elemento y de la oferta.
+ */
+export const INSTRUCCION_SELECCION =
+  "Criterio para elegir elementos (aplícalo siempre igual): incluye solo los elementos " +
+  "claramente relevantes para el puesto, es decir, los que tienen relación directa con los " +
+  "requisitos, las funciones, las tecnologías o herramientas o el sector de la oferta. No " +
+  "incluyas por defecto elementos sin esa relación (por ejemplo, experiencia en otro sector o " +
+  "formación sin relación con el puesto), salvo que la oferta los pida expresamente. No se " +
+  "trata de incluir cuantos más mejor: ante la duda, no lo incluyas. Para cada elemento " +
+  "incluido escribe un motivo: una frase breve (máximo " +
+  `${LONGITUD_MAXIMA_MOTIVO} caracteres) que explique qué relación tiene con la oferta. El ` +
+  "motivo solo puede citar datos que aparezcan en ese elemento y en <oferta>; no inventes " +
+  "nada.";
+
+/** Esquema de la respuesta de la C2 (sencillo y con todo obligatorio). */
+export const ESQUEMA_ADAPTAR_OFERTA: EsquemaJson = {
+  type: "object",
+  properties: {
+    nombre: { type: "string" },
+    resumen: { type: "string" },
+    elementos: {
+      type: "array",
+      maxItems: LIMITES_VERSION.elementos,
+      items: {
+        type: "object",
+        properties: { id: { type: "string" }, motivo: { type: "string" } },
+        required: ["id", "motivo"],
+        additionalProperties: false,
+      },
+    },
+    palabras_clave_que_faltan: { type: "array", items: { type: "string" } },
+  },
+  required: ["nombre", "resumen", "elementos", "palabras_clave_que_faltan"],
+  additionalProperties: false,
+};
+
+/**
  * Prompt de la C2: adaptar una versión del CV a una oferta. La oferta va como datos (nunca
- * como órdenes) y la IA solo puede elegir elementos que existen, por su id.
+ * como órdenes) y la IA solo puede elegir elementos que existen, por su id, cada uno con el
+ * motivo de por qué lo incluye (C2.4).
  */
 export function promptAdaptarOferta(
   datosPersona: DatosPersonaIA,
@@ -128,13 +189,15 @@ export function promptAdaptarOferta(
       "Tarea: adaptar el CV de la persona a la oferta de empleo que aparece en <oferta>.",
       `1) Propón un nombre corto para esta versión del CV (máximo ${LIMITES_VERSION.nombre} caracteres), por ejemplo el puesto de la oferta.`,
       `2) Escribe un resumen profesional adaptado a la oferta (máximo ${LIMITES_VERSION.resumen} caracteres), en primera persona y en español de España, usando solo lo que aparece en <datos_persona>. No digas que la persona tiene experiencia, títulos o tecnologías que no aparezcan ahí aunque la oferta los pida.`,
-      "3) Elige los elementos de la trayectoria más relevantes para la oferta, por su id, ordenados del más al menos relevante. No incluyas ids que no estén en <datos_persona>.",
+      "3) Elige los elementos de la trayectoria relevantes para la oferta, por su id, ordenados del más al menos relevante, y para cada uno indica el motivo. No incluyas ids que no estén en <datos_persona>.",
+      `   ${INSTRUCCION_SELECCION}`,
       "4) Haz una lista de palabras clave de la oferta (tecnologías, herramientas, idiomas, titulaciones o competencias) que NO aparecen en <datos_persona>, escritas tal como aparecen en la oferta. Es solo información para la persona: no las uses en el nombre, el resumen ni en ningún otro campo.",
       `   ${INSTRUCCION_NIVELES}`,
     ].join("\n"),
     formatoRespuesta:
-      '{"nombre": "texto", "resumen": "texto", "elementos": ["id", "..."], "palabras_clave_que_faltan": ["texto", "..."]}',
+      '{"nombre": "texto", "resumen": "texto", "elementos": [{"id": "id", "motivo": "frase breve"}, "..."], "palabras_clave_que_faltan": ["texto", "..."]}',
     datosPersona,
     oferta,
+    esquema: ESQUEMA_ADAPTAR_OFERTA,
   });
 }

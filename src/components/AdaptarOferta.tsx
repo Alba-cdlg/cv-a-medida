@@ -108,6 +108,7 @@ export function AdaptarOferta({ grupos, etiquetas }: Props) {
               nombre: propuesta.nombre,
               resumen: propuesta.resumen,
               elementos: propuesta.elementos,
+              motivos: propuesta.motivos,
             }}
           />
         </section>
