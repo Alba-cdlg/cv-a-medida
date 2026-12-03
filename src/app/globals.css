@@ -390,6 +390,27 @@ textarea {
   font-size: 0.85rem;
 }
 
+/* Vista previa de etiquetas en el formulario de elementos */
+.vista-etiquetas {
+  margin: 0;
+}
+
+.vista-etiquetas .etiqueta {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.etiqueta-revisar {
+  background: var(--rotulador);
+  border-style: dashed;
+  border-color: var(--tinta-suave);
+}
+
+.avisos-etiquetas {
+  display: grid;
+  gap: 0.3rem;
+}
+
 .elemento .elemento-acciones {
   display: flex;
   flex-wrap: wrap;
