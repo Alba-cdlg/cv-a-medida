@@ -6,6 +6,7 @@ import {
   INSTRUCCION_NO_INVENTAR,
   construirPrompt,
   datosPersonaParaIA,
+  INSTRUCCION_NIVELES,
   promptAdaptarOferta,
 } from "./prompts";
 
@@ -125,6 +126,15 @@ describe("promptAdaptarOferta", () => {
     expect(prompt.usuario.match(/<\/oferta>/g)).toHaveLength(1);
     expect(prompt.usuario).not.toContain("600 000 000");
     expect(prompt.usuario).not.toContain("Calle Inventada");
+  });
+
+  it("indica que un nivel igual o superior al pedido cuenta como cubierto (C2.2)", () => {
+    const prompt = promptAdaptarOferta(datos, "Se requiere inglés B1.");
+    expect(prompt.sistema).toContain(INSTRUCCION_NIVELES);
+    expect(INSTRUCCION_NIVELES).toMatch(/mismo nivel o con uno superior/);
+    expect(INSTRUCCION_NIVELES).toMatch(/A1, A2, B1, B2, C1 y C2/);
+    expect(INSTRUCCION_NIVELES).toMatch(/básico, intermedio, avanzado/);
+    expect(INSTRUCCION_NIVELES).toMatch(/nivel de la persona es inferior/);
   });
 
   it("límite: sin perfil ni elementos sigue mandando las reglas y la oferta", () => {

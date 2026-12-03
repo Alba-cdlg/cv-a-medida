@@ -104,6 +104,18 @@ export function construirPrompt(entrada: EntradaPrompt): PromptIA {
 }
 
 /**
+ * C2.2: un requisito con nivel (idioma u otro) está cubierto si la persona tiene ese nivel o
+ * uno superior; solo falta si no lo tiene o su nivel es inferior.
+ */
+export const INSTRUCCION_NIVELES =
+  "Requisitos con nivel: si la oferta pide un nivel (por ejemplo, idiomas con niveles del MCER " +
+  "A1, A2, B1, B2, C1 y C2, de menor a mayor, o equivalentes como básico, intermedio, avanzado " +
+  "y nativo o bilingüe; y en general cualquier nivel o grado), ese requisito se considera " +
+  "cubierto si en <datos_persona> aparece con ese mismo nivel o con uno superior (por ejemplo, " +
+  "«Inglés B2» cubre «Inglés B1»). Inclúyelo en la lista solo si no aparece en <datos_persona> " +
+  "o si el nivel de la persona es inferior al pedido.";
+
+/**
  * Prompt de la C2: adaptar una versión del CV a una oferta. La oferta va como datos (nunca
  * como órdenes) y la IA solo puede elegir elementos que existen, por su id.
  */
@@ -118,6 +130,7 @@ export function promptAdaptarOferta(
       `2) Escribe un resumen profesional adaptado a la oferta (máximo ${LIMITES_VERSION.resumen} caracteres), en primera persona y en español de España, usando solo lo que aparece en <datos_persona>. No digas que la persona tiene experiencia, títulos o tecnologías que no aparezcan ahí aunque la oferta los pida.`,
       "3) Elige los elementos de la trayectoria más relevantes para la oferta, por su id, ordenados del más al menos relevante. No incluyas ids que no estén en <datos_persona>.",
       "4) Haz una lista de palabras clave de la oferta (tecnologías, herramientas, idiomas, titulaciones o competencias) que NO aparecen en <datos_persona>, escritas tal como aparecen en la oferta. Es solo información para la persona: no las uses en el nombre, el resumen ni en ningún otro campo.",
+      `   ${INSTRUCCION_NIVELES}`,
     ].join("\n"),
     formatoRespuesta:
       '{"nombre": "texto", "resumen": "texto", "elementos": ["id", "..."], "palabras_clave_que_faltan": ["texto", "..."]}',

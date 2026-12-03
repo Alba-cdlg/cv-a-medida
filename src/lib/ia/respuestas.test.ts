@@ -7,6 +7,8 @@ import {
   esObjeto,
   extraerJson,
   filtrarIdsExistentes,
+  idiomaConNivelCubierto,
+  leerIdiomaConNivel,
   leerListaTextos,
   leerTexto,
   textoDeLaPersona,
@@ -159,6 +161,98 @@ describe("textoDeLaPersona", () => {
     expect(textoDeLaPersona({ perfil: null, elementos: [] })).toBe(""));
 });
 
+describe("leerIdiomaConNivel", () => {
+  it("lee idioma y nivel MCER en los formatos admitidos", () => {
+    expect(leerIdiomaConNivel("Inglés B1")).toEqual({ idioma: "ingles", nivel: 2 });
+    expect(leerIdiomaConNivel("inglés nivel B1")).toEqual({ idioma: "ingles", nivel: 2 });
+    expect(leerIdiomaConNivel("Francés (C1)")).toEqual({ idioma: "frances", nivel: 4 });
+    expect(leerIdiomaConNivel("Alemán: B2")).toEqual({ idioma: "aleman", nivel: 3 });
+    expect(leerIdiomaConNivel("B2 de inglés")).toEqual({ idioma: "ingles", nivel: 3 });
+  });
+
+  it("devuelve null si no es un idioma con nivel MCER", () => {
+    expect(leerIdiomaConNivel("Inglés")).toBeNull();
+    expect(leerIdiomaConNivel("Inglés avanzado")).toBeNull();
+    expect(leerIdiomaConNivel("Docker")).toBeNull();
+    expect(leerIdiomaConNivel("Nivel B1")).toBeNull();
+    expect(leerIdiomaConNivel("Inglés B3")).toBeNull();
+  });
+
+  it("límite: niveles extremos, espacios y mayúsculas", () => {
+    expect(leerIdiomaConNivel("  INGLÉS   a1 ")).toEqual({ idioma: "ingles", nivel: 0 });
+    expect(leerIdiomaConNivel("Italiano C2")).toEqual({ idioma: "italiano", nivel: 5 });
+    expect(leerIdiomaConNivel("")).toBeNull();
+  });
+});
+
+describe("idiomaConNivelCubierto", () => {
+  const conIdiomas = (titulo: string, descripcion: string | null = null): DatosPersonaIA => ({
+    perfil: { titular: "Desarrolladora web", resumen: null },
+    elementos: [
+      {
+        id: A,
+        tipo: "aptitud",
+        titulo,
+        entidad: null,
+        fecha_inicio: null,
+        fecha_fin: null,
+        descripcion,
+        etiquetas: [],
+      },
+    ],
+  });
+
+  it("cubre el idioma si la persona tiene un nivel superior", () => {
+    expect(idiomaConNivelCubierto("Inglés B1", conIdiomas("Inglés B2"))).toBe(true);
+    expect(idiomaConNivelCubierto("inglés nivel B1", conIdiomas("Idiomas", "Inglés: nivel C1"))).toBe(true);
+    expect(idiomaConNivelCubierto("Francés C1", conIdiomas("Francés", "Nivel C2, DALF"))).toBe(true);
+    expect(idiomaConNivelCubierto("Inglés C1", conIdiomas("Idiomas", "Inglés bilingüe"))).toBe(true);
+    expect(idiomaConNivelCubierto("Inglés B1", conIdiomas("Idiomas", "B2 de inglés"))).toBe(true);
+  });
+
+  it("no lo cubre si el nivel es inferior, es otro idioma, no consta nivel o no es idioma con nivel", () => {
+    expect(idiomaConNivelCubierto("Inglés C1", conIdiomas("Inglés B1"))).toBe(false);
+    expect(idiomaConNivelCubierto("Francés B1", conIdiomas("Inglés C2"))).toBe(false);
+    expect(idiomaConNivelCubierto("Inglés B1", conIdiomas("Inglés"))).toBe(false);
+    expect(idiomaConNivelCubierto("Inglés", conIdiomas("Inglés C2"))).toBe(false);
+    expect(idiomaConNivelCubierto("Docker", conIdiomas("Inglés C2"))).toBe(false);
+  });
+
+  it("no toma niveles de otro idioma, metas ni niveles que no son de la persona (C2.2, ronda 1)", () => {
+    const casos: [string, string][] = [
+      ["Inglés", "Nivel B1, preparando el C1 (Cambridge Advanced)"],
+      ["Idiomas: inglés y francés", "Francés C1, inglés B1"],
+      ["Idiomas", "Francés C1 inglés B1"],
+      ["Profesora de inglés", "Grupos de B1 y C1"],
+      ["Idiomas", "Quiero llegar a C1 de inglés"],
+      ["Idiomas", "Preparando el C1 de inglés"],
+      ["Idiomas", "Inglés C1 en preparación, B1 aprobado"],
+      ["Inglés", "Objetivo: C1"],
+    ];
+    for (const [titulo, descripcion] of casos)
+      expect(idiomaConNivelCubierto("Inglés C1", conIdiomas(titulo, descripcion))).toBe(false);
+    expect(idiomaConNivelCubierto("Inglés C1", conIdiomas("Idiomas", "Inglés, nativa en español"))).toBe(false);
+    expect(
+      idiomaConNivelCubierto("Inglés B1", conIdiomas("Profesora de inglés", "B1 y B2 son los grupos que impartí")),
+    ).toBe(false);
+    expect(idiomaConNivelCubierto("Inglés C1", conIdiomas("Idiomas", "Inglés:\nC1"))).toBe(false);
+    expect(idiomaConNivelCubierto("Inglés C1", conIdiomas("Inglés", "Nivel subjetivo: C1"))).toBe(true);
+  });
+
+  it("acepta nativo o bilingüe con espacio, «:» o «(» y el nivel más bajo si el título es el idioma", () => {
+    expect(idiomaConNivelCubierto("Inglés C1", conIdiomas("Idiomas", "Inglés: nativa"))).toBe(true);
+    expect(idiomaConNivelCubierto("Inglés C1", conIdiomas("Idiomas", "Inglés (bilingüe)"))).toBe(true);
+    expect(idiomaConNivelCubierto("Inglés B1", conIdiomas("Inglés", "Nivel B1, preparando el C1"))).toBe(true);
+    expect(idiomaConNivelCubierto("Inglés B2", conIdiomas("Inglés", "Nivel B1, preparando el C1"))).toBe(false);
+  });
+
+  it("límite: mismo nivel, sin datos y nivel de otro idioma en el mismo texto", () => {
+    expect(idiomaConNivelCubierto("Inglés B2", conIdiomas("INGLES b2"))).toBe(true);
+    expect(idiomaConNivelCubierto("Inglés A1", { perfil: null, elementos: [] })).toBe(false);
+    expect(idiomaConNivelCubierto("Inglés B2", conIdiomas("Idiomas", "Inglés B1, francés C1"))).toBe(false);
+  });
+});
+
 describe("validarPropuestaVersion", () => {
   const oferta = "Buscamos desarrolladora React con Docker, Kubernetes, inglés y TypeScript.";
   const contexto = { datosPersona: PERSONA, oferta };
@@ -189,6 +283,30 @@ describe("validarPropuestaVersion", () => {
       contexto,
     );
     expect(r?.palabrasQueFaltan).toEqual(["Docker"]);
+  });
+
+  it("quita idiomas con nivel que la persona tiene igual o superior y deja los que faltan (C2.2)", () => {
+    const datosPersona: DatosPersonaIA = {
+      ...PERSONA,
+      elementos: [
+        ...PERSONA.elementos,
+        {
+          id: INVENTADO,
+          tipo: "aptitud",
+          titulo: "Inglés B2",
+          entidad: null,
+          fecha_inicio: null,
+          fecha_fin: null,
+          descripcion: null,
+          etiquetas: [],
+        },
+      ],
+    };
+    const r = validarPropuestaVersion(
+      { ...valida, palabras_clave_que_faltan: ["Inglés B1", "Inglés C1", "Francés B1", "Docker"] },
+      { datosPersona, oferta: "Se pide Inglés B1 (deseable Inglés C1), Francés B1 y Docker." },
+    );
+    expect(r?.palabrasQueFaltan).toEqual(["Inglés C1", "Francés B1", "Docker"]);
   });
 
   it("rechaza respuestas sin la forma pedida", () => {

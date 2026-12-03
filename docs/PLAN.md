@@ -119,7 +119,7 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
   enlace «Ver el CV» y ocultar la propuesta (o dejar claro que ya está guardada).
   *Acepta si:* después de guardar no se puede volver a guardar la misma propuesta con un clic.
 
-- [ ] **C2.2. Niveles en las palabras clave.** (Detectado por la persona al probar la C2.)
+- [x] **C2.2. Niveles en las palabras clave.** (Detectado por la persona al probar la C2.)
   La IA marcó «Inglés B1» como palabra clave que falta aunque la persona tiene «Inglés B2».
   Un nivel igual o superior al pedido cuenta como cubierto. Ajustar el prompt.
   *Acepta si:* el prompt lo indica expresamente y hay un test que lo cubre.
