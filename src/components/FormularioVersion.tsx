@@ -1,7 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition, useActionState, useState, type FormEvent } from "react";
+import {
+  startTransition,
+  useActionState,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { crearVersion } from "@/app/versiones/actions";
 import type { EstadoFormulario } from "@/lib/tipos";
 import { LIMITES_VERSION, PLANTILLAS, esPlantilla, type Plantilla } from "@/lib/validation";
@@ -26,14 +32,19 @@ type Props = {
   etiquetas: string[];
   /** Si llega, el formulario empieza con estos valores y deja ordenar los elementos. */
   propuesta?: PropuestaFormulario;
+  /** Con `propuesta`: contenido que acompaña al editor y se oculta al guardar. */
+  introduccion?: ReactNode;
+  /** Con `propuesta`: botón «Adaptar a otra oferta» que aparece tras guardar. */
+  alTerminar?: () => void;
 };
 
 /**
  * Formulario para crear una versión. Al elegir etiquetas se marcan los elementos que las
  * tienen; después se puede marcar o desmarcar cualquier elemento a mano. Con `propuesta`,
- * empieza relleno con ella y se puede cambiar todo (también el orden) antes de guardar.
+ * empieza relleno con ella y se puede cambiar todo (también el orden) antes de guardar; al
+ * guardarla, el editor desaparece para que no se pueda guardar dos veces la misma propuesta.
  */
-export function FormularioVersion(props: Props) {
+export function FormularioVersion({ introduccion, alTerminar, ...props }: Props) {
   const [estado, enviar, enviando] = useActionState<EstadoFormulario, FormData>(crearVersion, {});
   // La clave del editor solo cambia cuando se crea una versión. Se recalcula al llegar un
   // estado nuevo (patrón de React para ajustar el estado a partir de otro valor), así un
@@ -62,14 +73,38 @@ export function FormularioVersion(props: Props) {
           </p>
         )}
       </div>
-      {/* Tras crear una versión, el id nuevo vuelve a montar el formulario vacío. */}
-      <Editor
-        key={clave}
-        {...props}
-        estado={estado.ok ? {} : estado}
-        enviar={enviar}
-        enviando={enviando}
-      />
+      {props.propuesta && estado.ok ? (
+        // Propuesta ya guardada: no se vuelve a mostrar el editor relleno con ella.
+        <div className="tarjeta">
+          <h3>Propuesta guardada</h3>
+          <p>
+            Esta propuesta ya está guardada como una versión de tu CV. Ábrela con «Ver el CV»,
+            adapta el CV a otra oferta o vuelve a tus versiones.
+          </p>
+          <div className="acciones">
+            {alTerminar && (
+              <button type="button" className="boton" onClick={alTerminar}>
+                Adaptar a otra oferta
+              </button>
+            )}
+            <Link href="/versiones" className="boton boton-secundario">
+              Ir a mis versiones
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <>
+          {introduccion}
+          {/* Tras crear una versión, el id nuevo vuelve a montar el formulario vacío. */}
+          <Editor
+            key={clave}
+            {...props}
+            estado={estado.ok ? {} : estado}
+            enviar={enviar}
+            enviando={enviando}
+          />
+        </>
+      )}
     </>
   );
 }
