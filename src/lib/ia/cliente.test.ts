@@ -5,6 +5,7 @@ import {
   ESPERAS_REINTENTO_MS,
   llamarGemini,
   REINTENTOS_MAXIMOS,
+  SEMILLA_IA,
   TIEMPO_MAXIMO_MS,
 } from "./cliente";
 import type { ClienteUsos } from "./limite";
@@ -95,8 +96,47 @@ describe("llamarGemini: petición y lectura de la respuesta", () => {
       system_instruction: "reglas del sistema",
       input: "Datos personales de Ana",
       response_format: { type: "text", mime_type: "application/json" },
+      generation_config: { seed: SEMILLA_IA },
       store: false,
     });
+  });
+
+  it("con esquema lo manda en response_format.schema; sin temperatura ni thinking_level (C2.4)", async () => {
+    const esquema = {
+      type: "object" as const,
+      properties: { nombre: { type: "string" as const } },
+      required: ["nombre"],
+    };
+    const fetchFalso = fetchConRespuestas(() => interaccion('{"nombre": "x"}'));
+    vi.stubGlobal("fetch", fetchFalso);
+    await llamarGemini({ ...prompt, esquema });
+    expect(cuerpoEnviado(fetchFalso)).toEqual({
+      model: "modelo-principal",
+      system_instruction: "reglas del sistema",
+      input: "Datos personales de Ana",
+      response_format: { type: "text", mime_type: "application/json", schema: esquema },
+      generation_config: { seed: SEMILLA_IA },
+      store: false,
+    });
+    const texto = String((fetchFalso.mock.calls[0] as unknown as Llamada)[1].body);
+    for (const prohibido of ["temperature", "top_p", "top_k", "thinking_level"]) {
+      expect(texto).not.toContain(prohibido);
+    }
+  });
+
+  it("límite: la semilla es un entero fijo y es la misma en cada petición y en el respaldo", async () => {
+    expect(Number.isInteger(SEMILLA_IA)).toBe(true);
+    vi.stubEnv("GEMINI_MODEL_RESPALDO", "modelo-respaldo");
+    const fetchFalso = fetchConRespuestas(
+      () => errorHttp(404),
+      () => interaccion("{}"),
+    );
+    vi.stubGlobal("fetch", fetchFalso);
+    await llamarGemini(prompt);
+    expect(fetchFalso).toHaveBeenCalledTimes(2);
+    expect(cuerpoEnviado(fetchFalso, 0).generation_config).toEqual({ seed: SEMILLA_IA });
+    expect(cuerpoEnviado(fetchFalso, 1).generation_config).toEqual({ seed: SEMILLA_IA });
+    expect(cuerpoEnviado(fetchFalso, 1).model).toBe("modelo-respaldo");
   });
 
   it("envía el id del modelo sin el prefijo models/", async () => {

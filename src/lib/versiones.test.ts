@@ -8,6 +8,7 @@ import {
   claveEditorVersion,
   contarElementos,
   gruposParaElegir,
+  motivoDeElemento,
   moverDentroDelTipo,
   ordenarIncluidos,
   ordenarSegun,
@@ -222,5 +223,21 @@ describe("gruposParaElegir", () => {
 
   it("límite: sin elementos no hay grupos", () => {
     expect(gruposParaElegir([])).toEqual([]);
+  });
+});
+
+describe("motivoDeElemento", () => {
+  const motivos = { [ID.web]: "Usa React, que pide la oferta.", [ID.ia]: "   " };
+
+  it("devuelve el motivo de un elemento propuesto por la IA", () =>
+    expect(motivoDeElemento(motivos, ID.web)).toBe("Usa React, que pide la oferta."));
+  it("un elemento que la IA no propuso (marcado a mano) no lleva motivo", () =>
+    expect(motivoDeElemento(motivos, ID.sin)).toBeNull());
+  it("límite: sin motivos, motivo vacío o clave del prototipo → null", () => {
+    expect(motivoDeElemento(undefined, ID.web)).toBeNull();
+    expect(motivoDeElemento({}, ID.web)).toBeNull();
+    expect(motivoDeElemento(motivos, ID.ia)).toBeNull();
+    expect(motivoDeElemento(motivos, "constructor")).toBeNull();
+    expect(motivoDeElemento(motivos, "toString")).toBeNull();
   });
 });

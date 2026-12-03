@@ -218,12 +218,52 @@ export function idiomaConNivelCubierto(palabra: string, datos: DatosPersonaIA): 
 /** Máximos de la lista de palabras clave que faltan (C2). */
 export const LIMITES_PALABRAS_CLAVE = { cantidad: 30, longitud: 60 } as const;
 
+/** Longitud máxima (en caracteres) del motivo de cada elemento propuesto (C2.4). */
+export const LONGITUD_MAXIMA_MOTIVO = 200;
+
+/** Elemento elegido por la IA, con la frase de por qué lo incluye (null si no la trae). */
+export type ElementoPropuesto = { id: string; motivo: string | null };
+
+/**
+ * Lee la lista de elementos que propone la IA (C2.4): cada uno como
+ * `{ "id": "...", "motivo": "..." }`. Por compatibilidad también acepta un id suelto (forma
+ * anterior a la C2.4), que queda sin motivo. Comprobación de no-invención: se descartan los
+ * ids que no existen en `existentes` (y con ellos su motivo), los repetidos (se queda el
+ * primero, con su motivo) y lo que no tenga esa forma. El motivo se recorta a
+ * `LONGITUD_MAXIMA_MOTIVO`; si falta, está vacío o no es texto, el elemento se mantiene con
+ * motivo null (el motivo es solo informativo; la elección del elemento es lo que importa).
+ */
+export function leerElementosPropuestos(
+  valor: unknown,
+  existentes: Iterable<string>,
+): ElementoPropuesto[] {
+  if (!Array.isArray(valor)) return [];
+  const validos = new Set(existentes);
+  const vistos = new Set<string>();
+  const resultado: ElementoPropuesto[] = [];
+  for (const item of valor) {
+    const crudo = typeof item === "string" ? item : esObjeto(item) ? item.id : null;
+    if (typeof crudo !== "string") continue;
+    const id = crudo.trim();
+    if (!validos.has(id) || vistos.has(id)) continue;
+    vistos.add(id);
+    const motivo = esObjeto(item) ? leerTexto(item.motivo, LONGITUD_MAXIMA_MOTIVO) : null;
+    resultado.push({ id, motivo });
+  }
+  return resultado;
+}
+
 /** Propuesta de versión adaptada a una oferta (C2), ya validada. La persona la revisa. */
 export type PropuestaVersion = {
   nombre: string;
   resumen: string;
   /** Ids de elementos que existen, sin repetir, en el orden propuesto. */
   elementos: string[];
+  /**
+   * Por qué la IA incluye cada elemento (id → frase breve). Solo los elementos propuestos
+   * que traen motivo. Solo informativo: no se guarda en la versión.
+   */
+  motivos: Record<string, string>;
   /** Palabras clave de la oferta que no están en la información de la persona. Solo informativas. */
   palabrasQueFaltan: string[];
 };
@@ -231,7 +271,8 @@ export type PropuestaVersion = {
 /**
  * Valida la respuesta de la IA para la C2. Devuelve null si no tiene la forma pedida
  * (sin nombre o sin lista de elementos). Además:
- * - descarta los ids de elementos que no existen en los datos enviados (no-invención);
+ * - descarta los ids de elementos que no existen en los datos enviados y los repetidos, con
+ *   su motivo (no-invención, ver `leerElementosPropuestos`);
  * - recorta nombre y resumen a los límites de una versión;
  * - de las palabras clave, se queda solo con las que aparecen en la oferta y no aparecen
  *   en la información de la persona, y descarta los idiomas con nivel MCER que la persona
@@ -246,10 +287,12 @@ export function validarPropuestaVersion(
   if (nombre === null || !Array.isArray(json.elementos)) return null;
 
   const existentes = contexto.datosPersona.elementos.map((e) => e.id);
-  const elementos = filtrarIdsExistentes(json.elementos, existentes).slice(
+  const propuestos = leerElementosPropuestos(json.elementos, existentes).slice(
     0,
     LIMITES_VERSION.elementos,
   );
+  const motivos: Record<string, string> = {};
+  for (const { id, motivo } of propuestos) if (motivo !== null) motivos[id] = motivo;
 
   const textoPersona = textoDeLaPersona(contexto.datosPersona);
   const palabrasQueFaltan = leerListaTextos(
@@ -266,7 +309,8 @@ export function validarPropuestaVersion(
   return {
     nombre,
     resumen: leerTexto(json.resumen, LIMITES_VERSION.resumen) ?? "",
-    elementos,
+    elementos: propuestos.map((e) => e.id),
+    motivos,
     palabrasQueFaltan,
   };
 }

@@ -3,12 +3,14 @@ import { LIMITES_VERSION } from "@/lib/validation";
 import type { DatosPersonaIA } from "./prompts";
 import {
   LIMITES_PALABRAS_CLAVE,
+  LONGITUD_MAXIMA_MOTIVO,
   apareceEn,
   esObjeto,
   extraerJson,
   filtrarIdsExistentes,
   idiomaConNivelCubierto,
   leerIdiomaConNivel,
+  leerElementosPropuestos,
   leerListaTextos,
   leerTexto,
   textoDeLaPersona,
@@ -81,6 +83,64 @@ describe("filtrarIdsExistentes", () => {
     expect(filtrarIdsExistentes([], [A])).toEqual([]);
     expect(filtrarIdsExistentes([A], [])).toEqual([]);
     expect(filtrarIdsExistentes({ id: A }, [A])).toEqual([]);
+  });
+});
+
+describe("leerElementosPropuestos", () => {
+  const existentes = [A, B];
+
+  it("lee id y motivo en el orden propuesto, recortando espacios", () =>
+    expect(
+      leerElementosPropuestos(
+        [
+          { id: ` ${B} `, motivo: "  Usa React, que pide la oferta. " },
+          { id: A, motivo: "Formación en desarrollo web." },
+        ],
+        existentes,
+      ),
+    ).toEqual([
+      { id: B, motivo: "Usa React, que pide la oferta." },
+      { id: A, motivo: "Formación en desarrollo web." },
+    ]));
+
+  it("descarta ids inexistentes con su motivo, repetidos y lo que no tiene la forma pedida", () =>
+    expect(
+      leerElementosPropuestos(
+        [
+          { id: INVENTADO, motivo: "Máster inventado que pide la oferta." },
+          { id: A, motivo: "Primero" },
+          { id: A, motivo: "Repetido" },
+          { motivo: "Sin id" },
+          { id: 7, motivo: "Id que no es texto" },
+          null,
+          ["no", "vale"],
+          5,
+        ],
+        existentes,
+      ),
+    ).toEqual([{ id: A, motivo: "Primero" }]));
+
+  it("límite: motivo largo recortado, sin motivo → null, ids sueltos aceptados y no-lista → []", () => {
+    const largo = "m".repeat(LONGITUD_MAXIMA_MOTIVO + 50);
+    expect(leerElementosPropuestos([{ id: A, motivo: largo }], existentes)).toEqual([
+      { id: A, motivo: "m".repeat(LONGITUD_MAXIMA_MOTIVO) },
+    ]);
+    expect(leerElementosPropuestos([{ id: A, motivo: "   " }, { id: B }], existentes)).toEqual([
+      { id: A, motivo: null },
+      { id: B, motivo: null },
+    ]);
+    expect(leerElementosPropuestos([{ id: A, motivo: 3 }], existentes)).toEqual([
+      { id: A, motivo: null },
+    ]);
+    // Forma anterior (lista de ids): se acepta sin motivo.
+    expect(leerElementosPropuestos([B, INVENTADO, A], existentes)).toEqual([
+      { id: B, motivo: null },
+      { id: A, motivo: null },
+    ]);
+    expect(leerElementosPropuestos([], existentes)).toEqual([]);
+    expect(leerElementosPropuestos({ id: A }, existentes)).toEqual([]);
+    expect(leerElementosPropuestos([{ id: A }], [])).toEqual([]);
+    expect(LONGITUD_MAXIMA_MOTIVO).toBe(200);
   });
 });
 
@@ -259,22 +319,58 @@ describe("validarPropuestaVersion", () => {
   const valida = {
     nombre: "  Desarrolladora React ",
     resumen: "Desarrolladora web con experiencia en React.",
-    elementos: [B, A],
+    elementos: [
+      { id: B, motivo: "Usa React, que pide la oferta." },
+      { id: A, motivo: "Desarrollo web con TypeScript." },
+    ],
     palabras_clave_que_faltan: ["Docker", "Kubernetes", "inglés"],
   };
 
-  it("acepta una propuesta válida y conserva el orden propuesto", () => {
+  it("acepta una propuesta válida y conserva el orden propuesto y los motivos (C2.4)", () => {
     expect(validarPropuestaVersion(valida, contexto)).toEqual({
       nombre: "Desarrolladora React",
       resumen: "Desarrolladora web con experiencia en React.",
       elementos: [B, A],
+      motivos: { [B]: "Usa React, que pide la oferta.", [A]: "Desarrollo web con TypeScript." },
       palabrasQueFaltan: ["Docker", "Kubernetes", "inglés"],
     });
   });
 
-  it("descarta ids que no existen en la trayectoria (no-invención)", () => {
-    const r = validarPropuestaVersion({ ...valida, elementos: [INVENTADO, A, "abc", 7, A] }, contexto);
+  it("descarta ids que no existen en la trayectoria, con su motivo (no-invención)", () => {
+    const r = validarPropuestaVersion(
+      {
+        ...valida,
+        elementos: [
+          { id: INVENTADO, motivo: "Máster en Kubernetes." },
+          { id: A, motivo: "Desarrollo web." },
+          { id: "abc", motivo: "Id raro." },
+          7,
+          { id: A, motivo: "Repetido." },
+        ],
+      },
+      contexto,
+    );
     expect(r?.elementos).toEqual([A]);
+    expect(r?.motivos).toEqual({ [A]: "Desarrollo web." });
+    expect(JSON.stringify(r)).not.toContain("Kubernetes.");
+  });
+
+  it("un elemento sin motivo válido se mantiene, sin motivo; el motivo largo se recorta", () => {
+    const r = validarPropuestaVersion(
+      {
+        ...valida,
+        elementos: [{ id: B, motivo: "" }, { id: A, motivo: "x".repeat(LONGITUD_MAXIMA_MOTIVO + 1) }],
+      },
+      contexto,
+    );
+    expect(r?.elementos).toEqual([B, A]);
+    expect(r?.motivos).toEqual({ [A]: "x".repeat(LONGITUD_MAXIMA_MOTIVO) });
+  });
+
+  it("acepta la forma anterior (lista de ids) sin motivos", () => {
+    const r = validarPropuestaVersion({ ...valida, elementos: [B, INVENTADO, A] }, contexto);
+    expect(r?.elementos).toEqual([B, A]);
+    expect(r?.motivos).toEqual({});
   });
 
   it("quita palabras clave que sí están en la información o que no están en la oferta", () => {
@@ -330,13 +426,14 @@ describe("validarPropuestaVersion", () => {
       nombre: "n".repeat(LIMITES_VERSION.nombre),
       resumen: "",
       elementos: [],
+      motivos: {},
       palabrasQueFaltan: ["Docker"],
     });
     expect(LIMITES_PALABRAS_CLAVE.cantidad).toBe(30);
   });
 
   it("se usa con validarRespuesta sobre el texto de la IA", () => {
-    const texto = "```json\n" + JSON.stringify({ ...valida, elementos: [INVENTADO, A] }) + "\n```";
+    const texto = "```json\n" + JSON.stringify({ ...valida, elementos: [{ id: INVENTADO, motivo: "No existe." }, { id: A, motivo: "Web." }] }) + "\n```";
     expect(validarRespuesta(texto, (json) => validarPropuestaVersion(json, contexto))?.elementos).toEqual([A]);
     expect(validarRespuesta("no es JSON", (json) => validarPropuestaVersion(json, contexto))).toBeNull();
   });

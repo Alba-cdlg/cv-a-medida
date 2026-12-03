@@ -15,6 +15,14 @@ export const REINTENTOS_MAXIMOS = 2;
 /** Espera antes de cada reintento (corta: 1 s y luego 2 s). */
 export const ESPERAS_REINTENTO_MS: readonly number[] = [1_000, 2_000];
 
+/**
+ * Semilla fija para que la misma petición dé respuestas lo más parecidas posible entre
+ * ejecuciones (Gemini no garantiza determinismo). No se envían `temperature`, `top_p` ni
+ * `top_k` (los modelos actuales los ignoran) ni `thinking_level` (no todos los modelos
+ * admiten los mismos valores y podría romper el modelo de respaldo).
+ */
+export const SEMILLA_IA = 20_240_601;
+
 const URL_API = "https://generativelanguage.googleapis.com/v1beta/interactions";
 
 /** Por qué no hay respuesta. Nunca se enseña a la persona: se traduce a un mensaje en español. */
@@ -112,7 +120,12 @@ async function hacerPeticion(
         model: modelo,
         system_instruction: prompt.sistema,
         input: prompt.usuario,
-        response_format: { type: "text", mime_type: "application/json" },
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          ...(prompt.esquema ? { schema: prompt.esquema } : {}),
+        },
+        generation_config: { seed: SEMILLA_IA },
         // No dejar guardados en Google los datos del CV.
         store: false,
       }),

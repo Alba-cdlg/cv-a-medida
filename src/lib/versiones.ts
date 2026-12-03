@@ -175,3 +175,17 @@ export function gruposParaElegir(elementos: ParaElegir[]): GrupoParaElegir[] {
     })),
   }));
 }
+
+/**
+ * Motivo que dio la IA para incluir el elemento `id` en la propuesta (C2.4), o null si no lo
+ * propuso ella (por ejemplo, si la persona lo ha marcado a mano) o no trae motivo. Solo lee
+ * claves propias de `motivos` (nunca de su prototipo) y no devuelve textos vacíos.
+ */
+export function motivoDeElemento(
+  motivos: Readonly<Record<string, string>> | undefined,
+  id: string,
+): string | null {
+  if (!motivos || !Object.hasOwn(motivos, id)) return null;
+  const motivo = motivos[id].trim();
+  return motivo === "" ? null : motivo;
+}

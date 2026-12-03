@@ -18,14 +18,23 @@ import {
   calcularSeleccion,
   claveEditorVersion,
   contarElementos,
+  motivoDeElemento,
   moverDentroDelTipo,
   ordenarSegun,
   type AjustesSeleccion,
   type GrupoParaElegir,
 } from "@/lib/versiones";
 
-/** Valores con los que empieza el formulario (por ejemplo, la propuesta de la IA). */
-export type PropuestaFormulario = { nombre: string; resumen: string; elementos: string[] };
+/**
+ * Valores con los que empieza el formulario (por ejemplo, la propuesta de la IA). `motivos`
+ * (id → por qué lo propone la IA) solo se muestra: no se envía ni se guarda.
+ */
+export type PropuestaFormulario = {
+  nombre: string;
+  resumen: string;
+  elementos: string[];
+  motivos?: Record<string, string>;
+};
 
 type Props = {
   grupos: GrupoParaElegir[];
@@ -275,30 +284,42 @@ function Editor({
           <div key={grupo.tipo} className="grupo-eleccion">
             <h3 id={`version-grupo-${grupo.tipo}`}>{grupo.nombre}</h3>
             <ul className="lista-eleccion" aria-labelledby={`version-grupo-${grupo.tipo}`}>
-              {grupo.elementos.map((e) => (
-                <li key={e.id} className="eleccion">
-                  <input
-                    id={`version-elemento-${e.id}`}
-                    type="checkbox"
-                    name="elementos"
-                    value={e.id}
-                    checked={incluidos.has(e.id)}
-                    onChange={(ev) => {
-                      const marcado = ev.target.checked;
-                      setAjustes((previos) => alternarElemento(previos, e.id, marcado));
-                    }}
-                  />
-                  <label htmlFor={`version-elemento-${e.id}`}>
-                    <span className="elemento-titulo">{e.titulo}</span>
-                    {e.meta && <span className="elemento-meta">{e.meta}</span>}
-                    {e.etiquetas.length > 0 && (
-                      <span className="eleccion-etiquetas">
-                        Etiquetas: {e.etiquetas.join(", ")}
-                      </span>
-                    )}
-                  </label>
-                </li>
-              ))}
+              {grupo.elementos.map((e) => {
+                const motivo = motivoDeElemento(propuesta?.motivos, e.id);
+                const idMotivo = `version-elemento-${e.id}-motivo`;
+                return (
+                  <li key={e.id} className="eleccion">
+                    <input
+                      id={`version-elemento-${e.id}`}
+                      type="checkbox"
+                      name="elementos"
+                      value={e.id}
+                      checked={incluidos.has(e.id)}
+                      onChange={(ev) => {
+                        const marcado = ev.target.checked;
+                        setAjustes((previos) => alternarElemento(previos, e.id, marcado));
+                      }}
+                      aria-describedby={motivo ? idMotivo : undefined}
+                    />
+                    <div className="eleccion-texto">
+                      <label htmlFor={`version-elemento-${e.id}`}>
+                        <span className="elemento-titulo">{e.titulo}</span>
+                        {e.meta && <span className="elemento-meta">{e.meta}</span>}
+                        {e.etiquetas.length > 0 && (
+                          <span className="eleccion-etiquetas">
+                            Etiquetas: {e.etiquetas.join(", ")}
+                          </span>
+                        )}
+                      </label>
+                      {motivo && (
+                        <p id={idMotivo} className="eleccion-motivo">
+                          Por qué lo propone la IA: {motivo}
+                        </p>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         ))}
@@ -323,9 +344,13 @@ function Editor({
                   <ol className="lista-orden" aria-labelledby={`version-orden-${grupo.tipo}`}>
                     {delGrupo.map((id, i) => {
                       const titulo = porId.get(id)?.titulo ?? "";
+                      const motivo = motivoDeElemento(propuesta.motivos, id);
                       return (
                         <li key={id} className="orden-elemento">
-                          <span>{titulo}</span>
+                          <span className="orden-texto">
+                            <span>{titulo}</span>
+                            {motivo && <span className="eleccion-motivo">{motivo}</span>}
+                          </span>
                           <span className="orden-botones">
                             <button
                               type="button"

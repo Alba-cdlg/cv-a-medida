@@ -131,7 +131,7 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
   *Acepta si:* al escribir varias etiquetas veo cada una por separado antes de guardar y
   el texto de ayuda dice cómo separarlas.
 
-- [ ] **C2.4. Selección coherente y explicada.** (Detectado por la persona al probar la C2:
+- [x] **C2.4. Selección coherente y explicada.** (Detectado por la persona al probar la C2:
   con la misma oferta, una vez la IA eligió solo lo relevante y otra lo incluyó todo, también
   «Atención al cliente» y «Grado en Pedagogía».)
   - El prompt pide incluir solo los elementos relevantes para la oferta.
