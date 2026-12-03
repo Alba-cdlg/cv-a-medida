@@ -30,10 +30,29 @@ export type MotivoFalloIA = "sin_clave" | "cuota" | "tiempo" | "error";
 
 export type ResultadoLlamada = { ok: true; texto: string } | { ok: false; motivo: MotivoFalloIA };
 
-/** Resultado de probar un modelo: si falla, indica si tiene sentido pasar al de respaldo. */
+/**
+ * Resultado de probar un modelo. Si falla indica si tiene sentido pasar al de respaldo, el
+ * código HTTP (null si no lo hay: tiempo, red) y si Gemini rechazó el esquema JSON enviado.
+ */
 type ResultadoModelo =
   | { ok: true; texto: string }
-  | { ok: false; motivo: MotivoFalloIA; respaldo: boolean };
+  | {
+      ok: false;
+      motivo: MotivoFalloIA;
+      respaldo: boolean;
+      codigo: number | null;
+      esquemaRechazado: boolean;
+    };
+
+/** Fallo de un modelo (por defecto sin código HTTP y sin esquema rechazado). */
+function fallo(
+  motivo: MotivoFalloIA,
+  respaldo: boolean,
+  codigo: number | null = null,
+  esquemaRechazado = false,
+): ResultadoModelo {
+  return { ok: false, motivo, respaldo, codigo, esquemaRechazado };
+}
 
 type Intento =
   | { tipo: "respuesta"; codigo: number; json: unknown }
@@ -56,6 +75,12 @@ function registrarFallo(modelo: string, codigo: string, mensaje: string, clave: 
   if (process.env.NODE_ENV !== "development") return;
   const seguro = mensaje.split(clave).join("[clave oculta]").slice(0, 300);
   console.warn(`[IA] Gemini (${modelo}) falló: ${codigo}${seguro ? ` · ${seguro}` : ""}`);
+}
+
+/** Solo en desarrollo: avisa de que se repite la petición sin esquema (sin clave ni prompt). */
+function registrarReintentoSinEsquema(modelo: string): void {
+  if (process.env.NODE_ENV !== "development") return;
+  console.warn(`[IA] Gemini (${modelo}) rechazó el esquema (HTTP 400): se reintenta sin esquema`);
 }
 
 /** Lee de forma defensiva el mensaje del cuerpo de error (sin depender de su forma). */
@@ -151,16 +176,16 @@ async function probarModelo(
 ): Promise<ResultadoModelo> {
   for (let intento = 0; ; intento++) {
     const tope = restanteMs();
-    if (tope <= 0) return { ok: false, motivo: "tiempo", respaldo: false };
+    if (tope <= 0) return fallo("tiempo", false);
 
     const resultado = await hacerPeticion(modelo, prompt, clave, tope);
     if (resultado.tipo === "tiempo") {
       registrarFallo(modelo, "tiempo agotado", "", clave);
-      return { ok: false, motivo: "tiempo", respaldo: true };
+      return fallo("tiempo", true);
     }
     if (resultado.tipo === "red") {
       registrarFallo(modelo, "error de red", resultado.mensaje, clave);
-      return { ok: false, motivo: "error", respaldo: true };
+      return fallo("error", true);
     }
 
     const { codigo, json } = resultado;
@@ -170,7 +195,7 @@ async function probarModelo(
       // Interacción no completada o sin texto: respuesta no válida, sin reintentar.
       const estado = esObjeto(json) && typeof json.status === "string" ? json.status : "?";
       registrarFallo(modelo, `HTTP ${codigo}`, `respuesta sin texto (status ${estado})`, clave);
-      return { ok: false, motivo: "error", respaldo: false };
+      return fallo("error", false, codigo);
     }
 
     registrarFallo(modelo, `HTTP ${codigo}`, mensajeDeError(json), clave);
@@ -182,22 +207,61 @@ async function probarModelo(
         await esperar(espera);
         continue;
       }
-      return { ok: false, motivo: codigo === 429 ? "cuota" : "error", respaldo: true };
+      return fallo(codigo === 429 ? "cuota" : "error", true, codigo);
     }
-    // 400/401/403 (petición o clave mal): el respaldo fallaría igual.
-    if (codigo === 400 || codigo === 401 || codigo === 403) {
-      return { ok: false, motivo: "error", respaldo: false };
-    }
+    // 400 con esquema: lo más probable es que el modelo no admita ese esquema (por ejemplo,
+    // «too many states for serving»); quien llama reintenta sin él (ver `probarConEsquema`).
+    if (codigo === 400) return fallo("error", false, codigo, prompt.esquema !== undefined);
+    // 401/403 (clave mal o sin permiso): el respaldo fallaría igual.
+    if (codigo === 401 || codigo === 403) return fallo("error", false, codigo);
     // 404 (modelo no disponible) y otros 5xx: se puede probar con el respaldo.
-    return { ok: false, motivo: "error", respaldo: codigo === 404 || codigo >= 500 };
+    return fallo("error", codigo === 404 || codigo >= 500, codigo);
   }
+}
+
+/** El mismo prompt sin esquema: se sigue pidiendo JSON (`mime_type`), pero sin forma fija. */
+function sinEsquema(prompt: PromptIA): PromptIA {
+  return { sistema: prompt.sistema, usuario: prompt.usuario };
+}
+
+/**
+ * Prueba un modelo con el esquema (si `usarEsquema` y el prompt lo trae). Si Gemini rechaza
+ * el esquema (HTTP 400 habiéndolo enviado), repite una vez con el mismo modelo sin esquema.
+ * Si ese reintento también falla (otro 400, 429/503 tras sus reintentos, 404, 5xx, red o
+ * tiempo), se permite pasar al respaldo; 401/403 siguen sin pasar. La respuesta se valida
+ * después igual en `respuestas.ts`, con esquema o sin él.
+ */
+async function probarConEsquema(
+  modelo: string,
+  prompt: PromptIA,
+  clave: string,
+  restanteMs: () => number,
+  usarEsquema: boolean,
+): Promise<ResultadoModelo> {
+  const primero = await probarModelo(
+    modelo,
+    usarEsquema ? prompt : sinEsquema(prompt),
+    clave,
+    restanteMs,
+  );
+  if (primero.ok || !primero.esquemaRechazado) return primero;
+
+  registrarReintentoSinEsquema(modelo);
+  const segundo = await probarModelo(modelo, sinEsquema(prompt), clave, restanteMs);
+  if (segundo.ok) return segundo;
+  // Un 400 sin esquema tras rechazar el esquema: puede que sea cosa de este modelo.
+  return { ...segundo, respaldo: segundo.respaldo || segundo.codigo === 400, esquemaRechazado: true };
 }
 
 /**
  * Envía el prompt a Gemini (API de Interactions) pidiendo la respuesta en JSON y devuelve el
- * texto tal cual (se valida después en `respuestas.ts`). Ante 429/503 reintenta; si el modelo
- * principal sigue fallando prueba con `GEMINI_MODEL_RESPALDO`. Todo dentro de un único
- * presupuesto de `tiempoMaximoMs`. Sin clave no hace ninguna petición.
+ * texto tal cual (se valida después en `respuestas.ts`). Ante 429/503 reintenta; ante un 400
+ * con esquema repite sin esquema; si el modelo principal sigue fallando prueba con
+ * `GEMINI_MODEL_RESPALDO`. Si el principal ya rechazó el esquema, el respaldo va directamente
+ * sin esquema (el esquema es el mismo y lo más probable es que lo rechace también; así se
+ * ahorra una petición dentro del presupuesto). Todo dentro de un único presupuesto de
+ * `tiempoMaximoMs` y como una sola llamada (un solo uso del límite diario). Sin clave no
+ * hace ninguna petición.
  */
 export async function llamarGemini(
   prompt: PromptIA,
@@ -209,14 +273,20 @@ export async function llamarGemini(
   const inicio = Date.now();
   const restanteMs = () => tiempoMaximoMs - (Date.now() - inicio);
 
-  let resultado = await probarModelo(config.modelo, prompt, config.clave, restanteMs);
+  let resultado = await probarConEsquema(config.modelo, prompt, config.clave, restanteMs, true);
   if (
     !resultado.ok &&
     resultado.respaldo &&
     config.modeloRespaldo !== null &&
     restanteMs() > 0
   ) {
-    resultado = await probarModelo(config.modeloRespaldo, prompt, config.clave, restanteMs);
+    resultado = await probarConEsquema(
+      config.modeloRespaldo,
+      prompt,
+      config.clave,
+      restanteMs,
+      !resultado.esquemaRechazado,
+    );
   }
   return resultado.ok ? resultado : { ok: false, motivo: resultado.motivo };
 }
