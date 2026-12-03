@@ -11,6 +11,7 @@ import {
   normalizarEnlace,
   parsearEtiquetas,
   parsearMes,
+  pareceVariasEtiquetas,
   texto,
   validarAcceso,
   validarElemento,
@@ -19,6 +20,7 @@ import {
   validarOrden,
   validarPerfil,
   validarVersion,
+  vistaPreviaEtiquetas,
 } from "./validation";
 
 describe("texto", () => {
@@ -246,6 +248,59 @@ describe("parsearEtiquetas", () => {
     expect(parsearEtiquetas("")).toEqual([]);
     expect(parsearEtiquetas(" , ,")).toEqual([]);
     expect(parsearEtiquetas(null)).toEqual([]);
+  });
+});
+
+describe("pareceVariasEtiquetas", () => {
+  it("detecta «y» o «e» sueltas entre palabras", () => {
+    expect(pareceVariasEtiquetas("Datos y Web")).toBe(true);
+    expect(pareceVariasEtiquetas("Diseño e ilustración")).toBe(true);
+    expect(pareceVariasEtiquetas("Web Y React")).toBe(true);
+  });
+  it("no avisa si la «y» o la «e» forman parte de una palabra", () => {
+    expect(pareceVariasEtiquetas("Python")).toBe(false);
+    expect(pareceVariasEtiquetas("Yoga")).toBe(false);
+    expect(pareceVariasEtiquetas("Energía eólica")).toBe(false);
+  });
+  it("límite: «y» o «e» en un extremo o solas no cuentan", () => {
+    expect(pareceVariasEtiquetas("Vitamina E")).toBe(false);
+    expect(pareceVariasEtiquetas("y React")).toBe(false);
+    expect(pareceVariasEtiquetas("y")).toBe(false);
+    expect(pareceVariasEtiquetas("")).toBe(false);
+  });
+});
+
+describe("vistaPreviaEtiquetas", () => {
+  it("muestra lo mismo que guarda parsearEtiquetas", () => {
+    const valor = " IA ,python, ia, Datos y Web,,";
+    const vista = vistaPreviaEtiquetas(valor);
+    expect(vista.etiquetas.map((e) => e.texto)).toEqual(parsearEtiquetas(valor));
+    expect(vista.etiquetas.map((e) => e.texto)).toEqual(["IA", "python", "Datos y Web"]);
+    expect(vista.hayConjuncion).toBe(true);
+    expect(vista.etiquetas[2].conConjuncion).toBe(true);
+    expect(vista.etiquetas[0].conConjuncion).toBe(false);
+    expect(vista.superaMaximo).toBe(false);
+    expect(vista.hayLargas).toBe(false);
+  });
+  it("sin texto no hay etiquetas ni avisos", () => {
+    expect(vistaPreviaEtiquetas(null)).toEqual({
+      etiquetas: [],
+      superaMaximo: false,
+      hayConjuncion: false,
+      hayLargas: false,
+    });
+  });
+  it("límite: avisa a partir de una etiqueta más que el máximo", () => {
+    const lista = (n: number) => Array.from({ length: n }, (_, i) => `e${i}`).join(",");
+    expect(vistaPreviaEtiquetas(lista(LIMITES_ELEMENTO.etiquetas)).superaMaximo).toBe(false);
+    expect(vistaPreviaEtiquetas(lista(LIMITES_ELEMENTO.etiquetas + 1)).superaMaximo).toBe(true);
+  });
+  it("límite: avisa si una etiqueta pasa del máximo de caracteres", () => {
+    const justa = "a".repeat(LIMITES_ELEMENTO.etiqueta);
+    expect(vistaPreviaEtiquetas(justa).hayLargas).toBe(false);
+    const vista = vistaPreviaEtiquetas(`IA, ${justa}b`);
+    expect(vista.hayLargas).toBe(true);
+    expect(vista.etiquetas.map((e) => e.demasiadoLarga)).toEqual([false, true]);
   });
 });
 

@@ -1,10 +1,10 @@
 "use client";
 
-import { useActionState } from "react";
+import { type ReactNode, useActionState, useEffect, useRef, useState } from "react";
 import { actualizarElemento, crearElemento } from "@/app/informacion/actions";
 import { NOMBRES_TIPO } from "@/lib/elementos";
 import type { EstadoFormulario } from "@/lib/tipos";
-import { LIMITES_ELEMENTO, TIPOS_ELEMENTO } from "@/lib/validation";
+import { LIMITES_ELEMENTO, TIPOS_ELEMENTO, vistaPreviaEtiquetas } from "@/lib/validation";
 
 type Campo = {
   nombre: string;
@@ -27,8 +27,11 @@ const FECHAS: Campo[] = [
 
 const EXTRA: Campo[] = [
   { nombre: "enlace", etiqueta: "Enlace", tipo: "url", maximo: LIMITES_ELEMENTO.enlace, ayuda: "Certificado, repositorio o web del proyecto" },
-  { nombre: "etiquetas", etiqueta: "Etiquetas", ayuda: `Separadas por comas, por ejemplo: IA, Python. Máximo ${LIMITES_ELEMENTO.etiquetas}.` },
 ];
+
+const AYUDA_ETIQUETAS =
+  `Separa cada etiqueta con una coma, por ejemplo: IA, Python, Web. ` +
+  `La «y» no separa etiquetas: «Datos y Web» sería una sola. Máximo ${LIMITES_ELEMENTO.etiquetas}.`;
 
 /** Elemento que se edita: su id y los valores con que se rellena el formulario. */
 type ElementoEditable = { id: string; valores: Record<string, string> };
@@ -148,7 +151,15 @@ export function FormularioElemento({ elemento }: { elemento?: ElementoEditable }
           {mensajes("descripcion")}
         </div>
 
-        <div className="fila-campos">{EXTRA.map(campo)}</div>
+        <div className="fila-campos">
+          {EXTRA.map(campo)}
+          <CampoEtiquetas
+            valorInicial={valores.etiquetas ?? ""}
+            error={estado.errores?.etiquetas}
+            describedBy={descripcionDe("etiquetas", AYUDA_ETIQUETAS)}
+            mensajes={mensajes("etiquetas", AYUDA_ETIQUETAS)}
+          />
+        </div>
 
         <div>
           <button type="submit" className="boton" disabled={enviando}>
@@ -157,5 +168,106 @@ export function FormularioElemento({ elemento }: { elemento?: ElementoEditable }
         </div>
       </form>
     </>
+  );
+}
+
+/**
+ * Campo de etiquetas con vista previa en vivo: cada etiqueta se ve como un chip, calculada
+ * con la misma función que el servidor, y con avisos no bloqueantes. Los avisos usan textos
+ * fijos dentro de una región `role="status"` para que solo se anuncien al aparecer o
+ * desaparecer, no en cada pulsación; el contador queda fuera de la región.
+ */
+function CampoEtiquetas({
+  valorInicial,
+  error,
+  describedBy,
+  mensajes,
+}: {
+  valorInicial: string;
+  error?: string;
+  describedBy?: string;
+  mensajes: ReactNode;
+}) {
+  const [valor, setValor] = useState(valorInicial);
+  const campoRef = useRef<HTMLInputElement>(null);
+
+  // React vacía el formulario tras cada envío con `form.reset()`, que no lanza `onChange`:
+  // al recibir el evento `reset` se vuelve a leer el campo (cuando el navegador ya lo ha
+  // restaurado) para que la vista previa coincida siempre con lo que hay escrito.
+  useEffect(() => {
+    const campo = campoRef.current;
+    const formulario = campo?.form;
+    if (!campo || !formulario) return;
+    let temporizador: ReturnType<typeof setTimeout> | undefined;
+    const alVaciar = () => {
+      temporizador = setTimeout(() => setValor(campo.value), 0);
+    };
+    formulario.addEventListener("reset", alVaciar);
+    return () => {
+      formulario.removeEventListener("reset", alVaciar);
+      clearTimeout(temporizador);
+    };
+  }, []);
+
+  const vista = vistaPreviaEtiquetas(valor);
+  const total = vista.etiquetas.length;
+  const maximo = LIMITES_ELEMENTO.etiquetas;
+
+  return (
+    <div className="campo">
+      <label htmlFor="elemento-etiquetas">Etiquetas</label>
+      <input
+        ref={campoRef}
+        id="elemento-etiquetas"
+        name="etiquetas"
+        type="text"
+        autoComplete="off"
+        defaultValue={valorInicial}
+        onChange={(e) => setValor(e.target.value)}
+        aria-invalid={Boolean(error)}
+        aria-describedby={[describedBy, "elemento-etiquetas-avisos"].filter(Boolean).join(" ")}
+      />
+      {mensajes}
+      {total > 0 && (
+        <>
+          <p className={vista.superaMaximo ? "ayuda-campo error-campo" : "ayuda-campo"}>
+            Así se guardarán ({total} de {maximo} como máximo):
+          </p>
+          <ul className="etiquetas vista-etiquetas" aria-label="Vista previa de etiquetas">
+            {vista.etiquetas.map((e) => (
+              <li
+                key={e.texto.toLowerCase()}
+                className={
+                  e.conConjuncion || e.demasiadoLarga ? "etiqueta etiqueta-revisar" : "etiqueta"
+                }
+              >
+                {e.texto}
+                {e.conConjuncion && <span className="sr-only"> (revisa si son dos)</span>}
+                {e.demasiadoLarga && <span className="sr-only"> (demasiado larga)</span>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <div id="elemento-etiquetas-avisos" role="status" className="avisos-etiquetas">
+        {vista.hayConjuncion && (
+          <p className="ayuda-campo">
+            ¿Alguna etiqueta marcada son en realidad dos, como «Datos y Web»? Si es así,
+            sepáralas con una coma: «Datos, Web».
+          </p>
+        )}
+        {vista.superaMaximo && (
+          <p className="error-campo">
+            Hay más de {maximo} etiquetas: quita alguna antes de guardar.
+          </p>
+        )}
+        {vista.hayLargas && (
+          <p className="error-campo">
+            Alguna etiqueta pasa de {LIMITES_ELEMENTO.etiqueta} caracteres: acórtala antes de
+            guardar.
+          </p>
+        )}
+      </div>
+    </div>
   );
 }

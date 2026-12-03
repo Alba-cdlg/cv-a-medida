@@ -225,6 +225,44 @@ export function parsearEtiquetas(valor: unknown): string[] {
 }
 
 /**
+ * Indica si una etiqueta lleva «y» o «e» como palabra suelta entre otras palabras
+ * («Datos y Web», «Diseño e ilustración»): puede que sean dos etiquetas sin separar.
+ * Solo sirve para avisar; no se parte nunca, porque hay etiquetas legítimas así
+ * («Atención al cliente y ventas»).
+ */
+export function pareceVariasEtiquetas(etiqueta: string): boolean {
+  return /\S\s+[ye]\s+\S/i.test(etiqueta);
+}
+
+export type VistaEtiqueta = { texto: string; conConjuncion: boolean; demasiadoLarga: boolean };
+
+/** Vista previa de lo que se guardará en el campo de etiquetas, con sus avisos. */
+export type VistaEtiquetas = {
+  etiquetas: VistaEtiqueta[];
+  superaMaximo: boolean;
+  hayConjuncion: boolean;
+  hayLargas: boolean;
+};
+
+/**
+ * Prepara la vista previa del campo de etiquetas con la misma función que usa el servidor
+ * (`parsearEtiquetas`), para que lo que se ve sea exactamente lo que se guarda.
+ */
+export function vistaPreviaEtiquetas(valor: unknown): VistaEtiquetas {
+  const etiquetas = parsearEtiquetas(valor).map((e) => ({
+    texto: e,
+    conConjuncion: pareceVariasEtiquetas(e),
+    demasiadoLarga: longitud(e) > LIMITES_ELEMENTO.etiqueta,
+  }));
+  return {
+    etiquetas,
+    superaMaximo: etiquetas.length > LIMITES_ELEMENTO.etiquetas,
+    hayConjuncion: etiquetas.some((e) => e.conConjuncion),
+    hayLargas: etiquetas.some((e) => e.demasiadoLarga),
+  };
+}
+
+/**
  * Convierte un mes escrito como `AAAA-MM` (lo que envía `<input type="month">`) o `MM/AAAA`
  * en la fecha `AAAA-MM-01`. Devuelve `null` si no es un mes válido dentro de los límites.
  */

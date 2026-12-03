@@ -124,7 +124,7 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
   Un nivel igual o superior al pedido cuenta como cubierto. Ajustar el prompt.
   *Acepta si:* el prompt lo indica expresamente y hay un test que lo cubre.
 
-- [ ] **C2.3. Separar etiquetas con claridad.** (Detectado por la persona al probar la C2.)
+- [x] **C2.3. Separar etiquetas con claridad.** (Detectado por la persona al probar la C2.)
   No queda claro cómo se separan las etiquetas y se crearon etiquetas como «Datos y Web» o
   «Web y React». El campo explica cómo separarlas y muestra una vista previa de cada
   etiqueta antes de guardar.
