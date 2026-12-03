@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
+import { LIMITES_VERSION } from "@/lib/validation";
+import type { DatosPersonaIA } from "./prompts";
 import {
+  LIMITES_PALABRAS_CLAVE,
+  apareceEn,
   esObjeto,
   extraerJson,
   filtrarIdsExistentes,
   leerListaTextos,
   leerTexto,
+  textoDeLaPersona,
+  validarPropuestaVersion,
   validarRespuesta,
 } from "./respuestas";
 
@@ -87,5 +93,133 @@ describe("validarRespuesta", () => {
     expect(validarRespuesta('{"otra": 1}', validar)).toBeNull();
     expect(validarRespuesta("[]", validar)).toBeNull();
     expect(validarRespuesta("null", validar)).toBeNull();
+  });
+});
+
+describe("apareceEn", () => {
+  it("encuentra palabras y expresiones sin distinguir mayúsculas ni tildes", () => {
+    expect(apareceEn("react", "Experiencia con React y Node.js")).toBe(true);
+    expect(apareceEn("node.js", "Experiencia con React y Node.js")).toBe(true);
+    expect(apareceEn("Gestión de proyectos", "gestion de proyectos ágiles")).toBe(true);
+    expect(apareceEn("C++", "Se valora C++ o Rust")).toBe(true);
+  });
+
+  it("no confunde una palabra con parte de otra", () => {
+    expect(apareceEn("Java", "Desarrollo con JavaScript")).toBe(false);
+    expect(apareceEn("Docker", "Experiencia con React")).toBe(false);
+  });
+
+  it("límite: palabra o texto vacíos", () => {
+    expect(apareceEn("  ", "React")).toBe(false);
+    expect(apareceEn("React", "")).toBe(false);
+    expect(apareceEn("React", "React")).toBe(true);
+  });
+});
+
+const PERSONA: DatosPersonaIA = {
+  perfil: { titular: "Desarrolladora web", resumen: "Me gusta TypeScript." },
+  elementos: [
+    {
+      id: A,
+      tipo: "experiencia",
+      titulo: "Front-end",
+      entidad: "Empresa Ficticia",
+      fecha_inicio: "2024-01-01",
+      fecha_fin: null,
+      descripcion: "Interfaces con React.",
+      etiquetas: ["Web"],
+    },
+    {
+      id: B,
+      tipo: "curso",
+      titulo: "Curso de Git",
+      entidad: null,
+      fecha_inicio: null,
+      fecha_fin: null,
+      descripcion: null,
+      etiquetas: [],
+    },
+  ],
+};
+
+describe("textoDeLaPersona", () => {
+  it("junta perfil, títulos, entidades, descripciones y etiquetas", () => {
+    const texto = textoDeLaPersona(PERSONA);
+    for (const parte of ["Desarrolladora web", "TypeScript", "Empresa Ficticia", "React", "Web", "Git"])
+      expect(texto).toContain(parte);
+  });
+
+  it("no incluye ids ni fechas", () => {
+    const texto = textoDeLaPersona(PERSONA);
+    expect(texto).not.toContain(A);
+    expect(texto).not.toContain("2024");
+  });
+
+  it("límite: sin perfil ni elementos es texto vacío", () =>
+    expect(textoDeLaPersona({ perfil: null, elementos: [] })).toBe(""));
+});
+
+describe("validarPropuestaVersion", () => {
+  const oferta = "Buscamos desarrolladora React con Docker, Kubernetes, inglés y TypeScript.";
+  const contexto = { datosPersona: PERSONA, oferta };
+  const valida = {
+    nombre: "  Desarrolladora React ",
+    resumen: "Desarrolladora web con experiencia en React.",
+    elementos: [B, A],
+    palabras_clave_que_faltan: ["Docker", "Kubernetes", "inglés"],
+  };
+
+  it("acepta una propuesta válida y conserva el orden propuesto", () => {
+    expect(validarPropuestaVersion(valida, contexto)).toEqual({
+      nombre: "Desarrolladora React",
+      resumen: "Desarrolladora web con experiencia en React.",
+      elementos: [B, A],
+      palabrasQueFaltan: ["Docker", "Kubernetes", "inglés"],
+    });
+  });
+
+  it("descarta ids que no existen en la trayectoria (no-invención)", () => {
+    const r = validarPropuestaVersion({ ...valida, elementos: [INVENTADO, A, "abc", 7, A] }, contexto);
+    expect(r?.elementos).toEqual([A]);
+  });
+
+  it("quita palabras clave que sí están en la información o que no están en la oferta", () => {
+    const r = validarPropuestaVersion(
+      { ...valida, palabras_clave_que_faltan: ["Docker", "React", "typescript", "Python", "docker"] },
+      contexto,
+    );
+    expect(r?.palabrasQueFaltan).toEqual(["Docker"]);
+  });
+
+  it("rechaza respuestas sin la forma pedida", () => {
+    expect(validarPropuestaVersion(null, contexto)).toBeNull();
+    expect(validarPropuestaVersion([valida], contexto)).toBeNull();
+    expect(validarPropuestaVersion({ ...valida, nombre: "  " }, contexto)).toBeNull();
+    expect(validarPropuestaVersion({ ...valida, elementos: A }, contexto)).toBeNull();
+  });
+
+  it("límite: sin resumen ni palabras clave, y textos largos recortados", () => {
+    const r = validarPropuestaVersion(
+      {
+        nombre: "n".repeat(LIMITES_VERSION.nombre + 5),
+        resumen: 3,
+        elementos: [],
+        palabras_clave_que_faltan: Array.from({ length: 40 }, () => "Docker"),
+      },
+      contexto,
+    );
+    expect(r).toEqual({
+      nombre: "n".repeat(LIMITES_VERSION.nombre),
+      resumen: "",
+      elementos: [],
+      palabrasQueFaltan: ["Docker"],
+    });
+    expect(LIMITES_PALABRAS_CLAVE.cantidad).toBe(30);
+  });
+
+  it("se usa con validarRespuesta sobre el texto de la IA", () => {
+    const texto = "```json\n" + JSON.stringify({ ...valida, elementos: [INVENTADO, A] }) + "\n```";
+    expect(validarRespuesta(texto, (json) => validarPropuestaVersion(json, contexto))?.elementos).toEqual([A]);
+    expect(validarRespuesta("no es JSON", (json) => validarPropuestaVersion(json, contexto))).toBeNull();
   });
 });

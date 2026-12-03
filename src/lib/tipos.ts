@@ -1,6 +1,7 @@
 // Formas de las filas que devuelve Supabase (ver supabase/schema.sql).
 // El equipo añade aquí un tipo por cada tabla nueva.
 
+import type { PropuestaVersion } from "@/lib/ia/respuestas";
 import type { Plantilla, TipoElemento } from "@/lib/validation";
 
 /** Estado que devuelven las Server Actions de formularios. */
@@ -68,4 +69,17 @@ export type UsoIA = {
   id: number;
   user_id: string;
   creado_en: string;
+};
+
+/**
+ * Estado de la acción que pide a la IA una versión adaptada a una oferta (C2). La
+ * propuesta no se guarda: la persona la revisa en el formulario de versión. `n` cuenta las
+ * propuestas recibidas, para volver a montar el formulario con cada una nueva.
+ */
+export type EstadoPropuestaOferta = {
+  error?: string;
+  errores?: Record<string, string>;
+  mensaje?: string;
+  propuesta?: PropuestaVersion;
+  n?: number;
 };

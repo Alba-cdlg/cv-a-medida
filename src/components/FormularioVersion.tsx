@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { startTransition, useActionState, useState, type FormEvent } from "react";
 import { crearVersion } from "@/app/versiones/actions";
 import type { EstadoFormulario } from "@/lib/tipos";
@@ -11,25 +12,26 @@ import {
   calcularSeleccion,
   claveEditorVersion,
   contarElementos,
+  moverDentroDelTipo,
+  ordenarSegun,
   type AjustesSeleccion,
+  type GrupoParaElegir,
 } from "@/lib/versiones";
 
-/** Elemento de la trayectoria tal como se muestra para elegirlo. */
-export type ElementoParaElegir = {
-  id: string;
-  titulo: string;
-  meta: string;
+/** Valores con los que empieza el formulario (por ejemplo, la propuesta de la IA). */
+export type PropuestaFormulario = { nombre: string; resumen: string; elementos: string[] };
+
+type Props = {
+  grupos: GrupoParaElegir[];
   etiquetas: string[];
+  /** Si llega, el formulario empieza con estos valores y deja ordenar los elementos. */
+  propuesta?: PropuestaFormulario;
 };
-
-/** Elementos de un mismo tipo, ya ordenados como en el CV. */
-export type GrupoParaElegir = { tipo: string; nombre: string; elementos: ElementoParaElegir[] };
-
-type Props = { grupos: GrupoParaElegir[]; etiquetas: string[] };
 
 /**
  * Formulario para crear una versión. Al elegir etiquetas se marcan los elementos que las
- * tienen; después se puede marcar o desmarcar cualquier elemento a mano.
+ * tienen; después se puede marcar o desmarcar cualquier elemento a mano. Con `propuesta`,
+ * empieza relleno con ella y se puede cambiar todo (también el orden) antes de guardar.
  */
 export function FormularioVersion(props: Props) {
   const [estado, enviar, enviando] = useActionState<EstadoFormulario, FormData>(crearVersion, {});
@@ -48,7 +50,17 @@ export function FormularioVersion(props: Props) {
       {/* Región de estado siempre montada y fuera del formulario. Se vacía mientras se
           envía para que un mismo mensaje repetido se anuncie otra vez. */}
       <div role="status" className="region-estado">
-        {!enviando && estado.mensaje && <p className="aviso aviso-ok">{estado.mensaje}</p>}
+        {!enviando && estado.mensaje && (
+          <p className="aviso aviso-ok">
+            {estado.mensaje}
+            {estado.valores?.id && (
+              <>
+                {" "}
+                <Link href={`/versiones/${estado.valores.id}`}>Ver el CV</Link>
+              </>
+            )}
+          </p>
+        )}
       </div>
       {/* Tras crear una versión, el id nuevo vuelve a montar el formulario vacío. */}
       <Editor
@@ -65,18 +77,32 @@ export function FormularioVersion(props: Props) {
 function Editor({
   grupos,
   etiquetas,
+  propuesta,
   estado,
   enviar,
   enviando,
 }: Props & { estado: EstadoFormulario; enviar: (datos: FormData) => void; enviando: boolean }) {
-  const [nombre, setNombre] = useState("");
+  const [nombre, setNombre] = useState(propuesta?.nombre ?? "");
   const [plantilla, setPlantilla] = useState<Plantilla>("clasica");
-  const [resumen, setResumen] = useState("");
+  const [resumen, setResumen] = useState(propuesta?.resumen ?? "");
   const [elegidas, setElegidas] = useState<string[]>([]);
-  const [ajustes, setAjustes] = useState<AjustesSeleccion>(SIN_AJUSTES);
+  // La propuesta entra como elementos marcados a mano: se pueden desmarcar como cualquiera.
+  const [ajustes, setAjustes] = useState<AjustesSeleccion>(
+    propuesta ? { marcados: propuesta.elementos, desmarcados: [] } : SIN_AJUSTES,
+  );
+  const [orden, setOrden] = useState<string[]>(propuesta?.elementos ?? []);
 
   const todos = grupos.flatMap((g) => g.elementos);
-  const incluidos = new Set(calcularSeleccion(todos, elegidas, ajustes));
+  const seleccion = calcularSeleccion(todos, elegidas, ajustes);
+  const incluidos = new Set(seleccion);
+  // Orden de los incluidos: el propuesto y, al final, los que se marquen después.
+  const ordenados = ordenarSegun(seleccion, orden);
+  const tipoDe = new Map(grupos.flatMap((g) => g.elementos.map((e) => [e.id, g.tipo] as const)));
+  const porId = new Map(todos.map((e) => [e.id, e]));
+
+  function mover(id: string, direccion: -1 | 1) {
+    setOrden(moverDentroDelTipo(ordenados, tipoDe, id, direccion));
+  }
 
   function alternarEtiqueta(etiqueta: string, marcada: boolean) {
     setElegidas((previas) =>
@@ -243,9 +269,65 @@ function Editor({
         ))}
       </fieldset>
 
+      {propuesta && (
+        <fieldset className="grupo-campos" aria-describedby="version-orden-ayuda">
+          <legend>Orden en el CV</legend>
+          <p id="version-orden-ayuda" className="ayuda-campo">
+            En el CV cada tipo va en su sección. Dentro de cada una, los elementos salen en este
+            orden; usa «Subir» y «Bajar» para cambiarlo.
+          </p>
+          {ordenados.length === 0 ? (
+            <p className="vacio">Marca arriba los elementos que quieras incluir.</p>
+          ) : (
+            grupos.map((grupo) => {
+              const delGrupo = ordenados.filter((id) => tipoDe.get(id) === grupo.tipo);
+              if (delGrupo.length === 0) return null;
+              return (
+                <div key={grupo.tipo} className="grupo-eleccion">
+                  <h3 id={`version-orden-${grupo.tipo}`}>{grupo.nombre}</h3>
+                  <ol className="lista-orden" aria-labelledby={`version-orden-${grupo.tipo}`}>
+                    {delGrupo.map((id, i) => {
+                      const titulo = porId.get(id)?.titulo ?? "";
+                      return (
+                        <li key={id} className="orden-elemento">
+                          <span>{titulo}</span>
+                          <span className="orden-botones">
+                            <button
+                              type="button"
+                              className="boton boton-secundario boton-pequeno"
+                              onClick={() => mover(id, -1)}
+                              disabled={i === 0}
+                              aria-label={`Subir «${titulo}»`}
+                            >
+                              Subir
+                            </button>
+                            <button
+                              type="button"
+                              className="boton boton-secundario boton-pequeno"
+                              onClick={() => mover(id, 1)}
+                              disabled={i === delGrupo.length - 1}
+                              aria-label={`Bajar «${titulo}»`}
+                            >
+                              Bajar
+                            </button>
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </div>
+              );
+            })
+          )}
+          {ordenados.map((id) => (
+            <input key={id} type="hidden" name="orden" value={id} />
+          ))}
+        </fieldset>
+      )}
+
       <div>
         <button type="submit" className="boton" disabled={enviando}>
-          {enviando ? "Guardando…" : "Crear versión"}
+          {enviando ? "Guardando…" : propuesta ? "Guardar versión" : "Crear versión"}
         </button>
       </div>
     </form>

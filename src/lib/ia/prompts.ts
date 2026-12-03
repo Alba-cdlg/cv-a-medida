@@ -3,6 +3,7 @@
 // teléfono ni su dirección) y, si la hay, la oferta. Siempre con la orden de no inventar.
 
 import type { Elemento, Perfil } from "@/lib/tipos";
+import { LIMITES_VERSION } from "@/lib/validation";
 
 /** Lo que se manda a Gemini: instrucciones de sistema y mensaje con los datos. */
 export type PromptIA = { sistema: string; usuario: string };
@@ -43,8 +44,11 @@ export const INSTRUCCION_JSON =
  * teléfono, dirección/ubicación, correo, enlaces, ids de usuario y fechas internas.
  */
 export function datosPersonaParaIA(
-  perfil: Perfil | null,
-  elementos: Elemento[],
+  perfil: Pick<Perfil, "titular" | "resumen"> | null,
+  elementos: Pick<
+    Elemento,
+    "id" | "tipo" | "titulo" | "entidad" | "fecha_inicio" | "fecha_fin" | "descripcion" | "etiquetas"
+  >[],
 ): DatosPersonaIA {
   return {
     perfil: perfil ? { titular: perfil.titular, resumen: perfil.resumen } : null,
@@ -97,4 +101,27 @@ export function construirPrompt(entrada: EntradaPrompt): PromptIA {
   if (entrada.texto !== undefined) bloques.push(encerrar("texto", entrada.texto.trim()));
 
   return { sistema, usuario: bloques.join("\n\n") };
+}
+
+/**
+ * Prompt de la C2: adaptar una versión del CV a una oferta. La oferta va como datos (nunca
+ * como órdenes) y la IA solo puede elegir elementos que existen, por su id.
+ */
+export function promptAdaptarOferta(
+  datosPersona: DatosPersonaIA,
+  oferta: string,
+): PromptIA {
+  return construirPrompt({
+    tarea: [
+      "Tarea: adaptar el CV de la persona a la oferta de empleo que aparece en <oferta>.",
+      `1) Propón un nombre corto para esta versión del CV (máximo ${LIMITES_VERSION.nombre} caracteres), por ejemplo el puesto de la oferta.`,
+      `2) Escribe un resumen profesional adaptado a la oferta (máximo ${LIMITES_VERSION.resumen} caracteres), en primera persona y en español de España, usando solo lo que aparece en <datos_persona>. No digas que la persona tiene experiencia, títulos o tecnologías que no aparezcan ahí aunque la oferta los pida.`,
+      "3) Elige los elementos de la trayectoria más relevantes para la oferta, por su id, ordenados del más al menos relevante. No incluyas ids que no estén en <datos_persona>.",
+      "4) Haz una lista de palabras clave de la oferta (tecnologías, herramientas, idiomas, titulaciones o competencias) que NO aparecen en <datos_persona>, escritas tal como aparecen en la oferta. Es solo información para la persona: no las uses en el nombre, el resumen ni en ningún otro campo.",
+    ].join("\n"),
+    formatoRespuesta:
+      '{"nombre": "texto", "resumen": "texto", "elementos": ["id", "..."], "palabras_clave_que_faltan": ["texto", "..."]}',
+    datosPersona,
+    oferta,
+  });
 }

@@ -4,8 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { obtenerSesion } from "@/lib/supabase/server";
 import type { Elemento, EstadoFormulario } from "@/lib/tipos";
-import { texto, validarVersion } from "@/lib/validation";
-import { contarElementos, ordenarIncluidos } from "@/lib/versiones";
+import { texto, validarOrden, validarVersion } from "@/lib/validation";
+import { contarElementos, ordenarIncluidos, ordenarSegun } from "@/lib/versiones";
 
 type ElementoOrdenable = Pick<Elemento, "id" | "tipo" | "fecha_inicio" | "fecha_fin" | "creado_en">;
 
@@ -25,7 +25,12 @@ export async function crearVersion(
     resumen: formData.get("resumen"),
     elementos: formData.getAll("elementos"),
   });
-  if (!r.ok) return { error: "Revisa los campos marcados.", errores: r.errores, valores };
+  // Orden propuesto (solo lo envía el formulario de la versión adaptada a una oferta).
+  const orden = validarOrden(formData.getAll("orden"));
+  if (!r.ok || !orden.ok) {
+    const errores = { ...(orden.ok ? {} : orden.errores), ...(r.ok ? {} : r.errores) };
+    return { error: "Revisa los campos marcados.", errores, valores };
+  }
 
   const { supabase, user } = await obtenerSesion();
   if (!user) redirect("/login");
@@ -53,10 +58,13 @@ export async function crearVersion(
     };
   }
 
+  // Con orden propuesto, los elementos lo siguen (en el CV, dentro de cada sección).
+  const ids = ordenarSegun(incluidos.ids, orden.datos);
+
   // El user_id sale siempre de la sesión, nunca del formulario.
   const { data, error } = await supabase
     .from("versiones")
-    .insert({ ...r.datos, elementos: incluidos.ids, user_id: user.id })
+    .insert({ ...r.datos, elementos: ids, user_id: user.id })
     .select("id")
     .single<{ id: string }>();
   if (error || !data) {
@@ -70,7 +78,7 @@ export async function crearVersion(
   // El id de la versión nueva sirve para vaciar el formulario y empezar otra.
   return {
     ok: true,
-    mensaje: `Versión «${r.datos.nombre}» creada con ${contarElementos(incluidos.ids.length)}.`,
+    mensaje: `Versión «${r.datos.nombre}» creada con ${contarElementos(ids.length)}.`,
     valores: { id: data.id },
   };
 }
