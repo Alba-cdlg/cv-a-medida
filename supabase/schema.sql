@@ -261,3 +261,56 @@ drop trigger if exists elementos_quitar_de_versiones on public.elementos;
 create trigger elementos_quitar_de_versiones
   after delete on public.elementos
   for each row execute function public.quitar_elemento_de_versiones();
+
+-- ---------------------------------------------------------------------------
+-- C1 · Usos de la IA: una fila por cada intento que llega a llamar a Gemini (salga bien
+-- o mal). Sirve para el límite diario por persona: LIMITE_DIARIO_IA = 10 en
+-- src/lib/ia/limite.ts. El día es el día natural en UTC.
+-- ---------------------------------------------------------------------------
+create table if not exists public.usos_ia (
+  id bigint generated always as identity primary key,
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  creado_en timestamptz not null default now()
+);
+
+create index if not exists usos_ia_user_id_creado_en_idx on public.usos_ia (user_id, creado_en);
+
+-- Usos de hoy (UTC) de la persona con sesión (solo cuenta filas de auth.uid()).
+create or replace function public.usos_ia_de_hoy()
+returns integer
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select count(*)::integer from public.usos_ia
+  where user_id = (select auth.uid())
+    and creado_en >= date_trunc('day', now() at time zone 'utc') at time zone 'utc';
+$$;
+
+alter table public.usos_ia enable row level security;
+
+drop policy if exists "usos_ia: ver los propios" on public.usos_ia;
+create policy "usos_ia: ver los propios" on public.usos_ia
+  for select to authenticated
+  using ((select auth.uid()) = user_id);
+
+-- Solo se puede apuntar un uso propio, y solo si aún no se ha llegado al límite de hoy
+-- (10, igual que LIMITE_DIARIO_IA): el límite se cumple aunque se salte la app.
+drop policy if exists "usos_ia: crear los propios" on public.usos_ia;
+create policy "usos_ia: crear los propios" on public.usos_ia
+  for insert to authenticated
+  with check ((select auth.uid()) = user_id and public.usos_ia_de_hoy() < 10);
+
+-- Los usos no se modifican ni se borran (si no, se podría saltar el límite). Las filas se
+-- borran solas, en cascada, al eliminar la cuenta.
+drop policy if exists "usos_ia: modificar los propios" on public.usos_ia;
+create policy "usos_ia: modificar los propios" on public.usos_ia
+  for update to authenticated
+  using ((select auth.uid()) = user_id and false)
+  with check ((select auth.uid()) = user_id and false);
+
+drop policy if exists "usos_ia: borrar los propios" on public.usos_ia;
+create policy "usos_ia: borrar los propios" on public.usos_ia
+  for delete to authenticated
+  using ((select auth.uid()) = user_id and false);

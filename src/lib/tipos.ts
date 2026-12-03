@@ -62,3 +62,10 @@ export type Version = {
   creado_en: string;
   actualizado_en: string;
 };
+
+/** Fila de la tabla `usos_ia`: un intento de usar la IA (cuenta para el límite diario). */
+export type UsoIA = {
+  id: number;
+  user_id: string;
+  creado_en: string;
+};
