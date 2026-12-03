@@ -87,7 +87,7 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
 
 ## Bloque C · Inteligencia artificial
 
-- [ ] **C1. Base de IA.** `src/lib/ia/` (env, cliente, límite diario con tabla `usos_ia`,
+- [x] **C1. Base de IA.** `src/lib/ia/` (env, cliente, límite diario con tabla `usos_ia`,
   tratamiento de errores) siguiendo D10. Sin pantalla todavía.
   *Acepta si:* los tests cubren límite superado, respuesta no válida y error de cuota con
   la IA simulada.
