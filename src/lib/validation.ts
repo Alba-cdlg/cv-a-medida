@@ -515,3 +515,132 @@ export function validarOferta(valor: unknown): Resultado<string> {
     };
   return { ok: true, datos: oferta };
 }
+
+// ---------------------------------------------------------------------------
+// Importar un CV con IA (C3): texto pegado (no se guarda) y lo que se marca para guardar
+// ---------------------------------------------------------------------------
+
+/** Límites del texto de un CV pegado para importarlo con la IA. */
+export const LIMITES_TEXTO_CV = {
+  minimo: 50,
+  maximo: 15000,
+} as const;
+
+/**
+ * Texto del CV pegado por la persona. Normaliza los saltos de línea (como `texto`) para que
+ * la longitud coincida con la que cuenta el `maxLength` del navegador.
+ */
+export function validarTextoCv(valor: unknown): Resultado<string> {
+  const cv = texto(valor);
+  if (cv === "") return { ok: false, errores: { texto: "Pega el texto de tu CV." } };
+  const n = longitud(cv);
+  if (n < LIMITES_TEXTO_CV.minimo)
+    return {
+      ok: false,
+      errores: {
+        texto: `El texto es demasiado corto para un CV: pega al menos ${LIMITES_TEXTO_CV.minimo} caracteres.`,
+      },
+    };
+  if (n > LIMITES_TEXTO_CV.maximo)
+    return {
+      ok: false,
+      errores: { texto: `El texto del CV no puede pasar de ${LIMITES_TEXTO_CV.maximo} caracteres.` },
+    };
+  return { ok: true, datos: cv };
+}
+
+/**
+ * Campos del perfil que puede proponer la importación. Nunca correo, teléfono ni ubicación
+ * (D10: no se mandan a la IA ni se le piden).
+ */
+export const CAMPOS_PERFIL_IMPORTABLES = [
+  "nombre",
+  "titular",
+  "resumen",
+  "linkedin",
+  "github",
+  "portfolio",
+] as const;
+export type CampoPerfilImportable = (typeof CAMPOS_PERFIL_IMPORTABLES)[number];
+
+/** Máximo de elementos que se pueden guardar de una importación. */
+export const LIMITES_IMPORTACION = { elementos: 100 } as const;
+
+/** Lo que llega al pulsar «Guardar seleccionados». */
+export type EntradaImportacion = {
+  /** Un texto JSON por elemento marcado (valores como los del formulario de elemento). */
+  elementos: unknown[];
+  /** Solo los campos del perfil marcados. */
+  perfil: Partial<Record<CampoPerfilImportable, unknown>>;
+};
+
+export type DatosImportacion = {
+  elementos: DatosElemento[];
+  /** Solo los campos marcados y con valor, ya validados y normalizados. */
+  perfil: Partial<Pick<DatosPerfil, CampoPerfilImportable>>;
+};
+
+function leerObjetoJson(valor: unknown): Record<string, unknown> | null {
+  if (typeof valor !== "string") return null;
+  try {
+    const json: unknown = JSON.parse(valor);
+    return typeof json === "object" && json !== null && !Array.isArray(json)
+      ? (json as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Vuelve a validar en el servidor lo marcado en la revisión de una importación (D4: no se
+ * confía en lo que vuelve del navegador). Cada elemento pasa por `validarElemento` y los
+ * campos del perfil por `validarPerfil` (mismas reglas y límites que al editarlos a mano).
+ * Un campo del perfil marcado pero vacío se ignora. Si no hay nada marcado, o algo no es
+ * válido, no se devuelve nada para guardar.
+ */
+export function validarImportacion(entrada: EntradaImportacion): Resultado<DatosImportacion> {
+  const errores: Errores = {};
+
+  const elementos: DatosElemento[] = [];
+  if (entrada.elementos.length > LIMITES_IMPORTACION.elementos)
+    errores.elementos = `Puedes guardar como máximo ${LIMITES_IMPORTACION.elementos} elementos a la vez.`;
+  else
+    for (const valor of entrada.elementos) {
+      const objeto = leerObjetoJson(valor);
+      const r = objeto === null ? null : validarElemento(objeto);
+      if (r === null || !r.ok) {
+        errores.elementos =
+          "Algún elemento marcado no es válido. Vuelve a pedir la propuesta e inténtalo de nuevo.";
+        break;
+      }
+      elementos.push(r.datos);
+    }
+
+  // Solo los campos marcados con valor. Se validan con `validarPerfil` (el nombre es
+  // obligatorio allí: si no se ha marcado, se pasa uno provisional que no se usa).
+  const presentes = CAMPOS_PERFIL_IMPORTABLES.filter((c) => texto(entrada.perfil[c]) !== "");
+  const perfil: Partial<Pick<DatosPerfil, CampoPerfilImportable>> = {};
+  if (presentes.length > 0) {
+    const r = validarPerfil({
+      nombre: "-",
+      ...Object.fromEntries(presentes.map((c) => [c, entrada.perfil[c]])),
+    });
+    if (!r.ok)
+      errores.perfil =
+        "Algún dato del perfil marcado no es válido. Vuelve a pedir la propuesta e inténtalo de nuevo.";
+    else
+      for (const c of presentes) {
+        const valor = r.datos[c];
+        if (valor !== null) perfil[c] = valor;
+      }
+  }
+
+  if (Object.keys(errores).length > 0) return { ok: false, errores };
+  if (elementos.length === 0 && presentes.length === 0)
+    return {
+      ok: false,
+      errores: { seleccion: "Marca al menos un elemento o un dato del perfil para guardarlo." },
+    };
+  return { ok: true, datos: { elementos, perfil } };
+}
