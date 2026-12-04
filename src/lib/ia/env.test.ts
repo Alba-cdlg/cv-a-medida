@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { iaEnv, normalizarModelo } from "./env";
+import { iaEnv, leerModelosRespaldo, normalizarModelo } from "./env";
 
 beforeEach(() => {
   vi.stubEnv("GEMINI_MODEL_RESPALDO", undefined);
@@ -16,7 +16,7 @@ describe("iaEnv", () => {
     expect(iaEnv()).toEqual({
       clave: "clave-de-prueba",
       modelo: "modelo-de-prueba",
-      modeloRespaldo: null,
+      modelosRespaldo: [],
     });
   });
 
@@ -38,23 +38,37 @@ describe("iaEnv", () => {
     expect(iaEnv()).toBeNull();
     vi.stubEnv("GEMINI_API_KEY", " clave ");
     vi.stubEnv("GEMINI_MODEL", " modelo ");
-    expect(iaEnv()).toEqual({ clave: "clave", modelo: "modelo", modeloRespaldo: null });
+    expect(iaEnv()).toEqual({ clave: "clave", modelo: "modelo", modelosRespaldo: [] });
   });
 
   it("lee el modelo de respaldo y quita el prefijo models/", () => {
     vi.stubEnv("GEMINI_API_KEY", "clave");
     vi.stubEnv("GEMINI_MODEL", "models/principal");
     vi.stubEnv("GEMINI_MODEL_RESPALDO", " models/respaldo ");
-    expect(iaEnv()).toEqual({ clave: "clave", modelo: "principal", modeloRespaldo: "respaldo" });
+    expect(iaEnv()).toEqual({ clave: "clave", modelo: "principal", modelosRespaldo: ["respaldo"] });
   });
 
   it("límite: respaldo vacío o igual al principal → sin respaldo", () => {
     vi.stubEnv("GEMINI_API_KEY", "clave");
     vi.stubEnv("GEMINI_MODEL", "principal");
     vi.stubEnv("GEMINI_MODEL_RESPALDO", "   ");
-    expect(iaEnv()?.modeloRespaldo).toBeNull();
+    expect(iaEnv()?.modelosRespaldo).toEqual([]);
     vi.stubEnv("GEMINI_MODEL_RESPALDO", "models/principal");
-    expect(iaEnv()?.modeloRespaldo).toBeNull();
+    expect(iaEnv()?.modelosRespaldo).toEqual([]);
+  });
+
+  it("lee varios respaldos separados por comas, en orden", () => {
+    vi.stubEnv("GEMINI_API_KEY", "clave");
+    vi.stubEnv("GEMINI_MODEL", "principal");
+    vi.stubEnv("GEMINI_MODEL_RESPALDO", " r1 ,, models/r2,  ,r1, principal ,r3,");
+    expect(iaEnv()?.modelosRespaldo).toEqual(["r1", "r2", "r3"]);
+  });
+
+  it("límite: GEMINI_MODEL_RESPALDO ausente → sin respaldo", () => {
+    vi.stubEnv("GEMINI_API_KEY", "clave");
+    vi.stubEnv("GEMINI_MODEL", "principal");
+    vi.stubEnv("GEMINI_MODEL_RESPALDO", undefined);
+    expect(iaEnv()?.modelosRespaldo).toEqual([]);
   });
 
   it("un respaldo sin modelo principal no basta", () => {
@@ -78,5 +92,35 @@ describe("normalizarModelo", () => {
     expect(normalizarModelo(undefined)).toBe("");
     expect(normalizarModelo("")).toBe("");
     expect(normalizarModelo("models/")).toBe("");
+  });
+});
+
+describe("leerModelosRespaldo", () => {
+  it("un solo modelo funciona como antes", () => {
+    expect(leerModelosRespaldo("gemini-x-flash", "principal")).toEqual(["gemini-x-flash"]);
+    expect(leerModelosRespaldo(" models/gemini-x-flash ", "principal")).toEqual(["gemini-x-flash"]);
+  });
+
+  it("varios modelos: recorta espacios y conserva el orden", () => {
+    expect(leerModelosRespaldo("a, b ,c", "principal")).toEqual(["a", "b", "c"]);
+  });
+
+  it("ignora entradas vacías y comas sobrantes", () => {
+    expect(leerModelosRespaldo(",, a ,, ,b,", "principal")).toEqual(["a", "b"]);
+  });
+
+  it("ignora repetidos, también con y sin models/, y el modelo principal", () => {
+    expect(leerModelosRespaldo("a,models/a,principal,b, models/principal ,b", "principal")).toEqual([
+      "a",
+      "b",
+    ]);
+  });
+
+  it("límite: vacío, undefined, solo comas o solo el principal → lista vacía", () => {
+    expect(leerModelosRespaldo(undefined, "principal")).toEqual([]);
+    expect(leerModelosRespaldo("", "principal")).toEqual([]);
+    expect(leerModelosRespaldo(" , ,, ", "principal")).toEqual([]);
+    expect(leerModelosRespaldo("principal", "principal")).toEqual([]);
+    expect(leerModelosRespaldo("models/", "principal")).toEqual([]);
   });
 });

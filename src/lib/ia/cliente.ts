@@ -6,11 +6,23 @@ import { contarUsosHoy, registrarUsoIA, type ClienteUsos } from "./limite";
 import type { PromptIA } from "./prompts";
 import type { DependenciasIA } from "./servicio";
 
-/** Tiempo máximo total de una llamada (reintentos y modelo de respaldo incluidos). */
+/** Tiempo máximo total de una llamada (reintentos y modelos de respaldo incluidos). */
 export const TIEMPO_MAXIMO_MS = 30_000;
 
-/** Reintentos como máximo ante 429/503 con cada modelo. */
+/** Reintentos como máximo ante 429/503 con cada modelo (con uno o dos modelos en total). */
 export const REINTENTOS_MAXIMOS = 2;
+
+/**
+ * Cuántas veces se reintenta ante 429/503 el modelo en la posición `indice` (0 = principal)
+ * de una cadena de `totalModelos`. Con uno o dos modelos, como siempre: `REINTENTOS_MAXIMOS`
+ * cada uno. Con tres o más, para que quepan todos en los 30 s: el principal se reintenta una
+ * vez (un 503 suelto se pasa con una espera corta) y los respaldos ninguna (si un respaldo
+ * está saturado se salta al siguiente sin esperar).
+ */
+export function reintentosPorModelo(indice: number, totalModelos: number): number {
+  if (totalModelos <= 2) return REINTENTOS_MAXIMOS;
+  return indice === 0 ? 1 : 0;
+}
 
 /** Espera antes de cada reintento (corta: 1 s y luego 2 s). */
 export const ESPERAS_REINTENTO_MS: readonly number[] = [1_000, 2_000];
@@ -75,6 +87,12 @@ function registrarFallo(modelo: string, codigo: string, mensaje: string, clave: 
   if (process.env.NODE_ENV !== "development") return;
   const seguro = mensaje.split(clave).join("[clave oculta]").slice(0, 300);
   console.warn(`[IA] Gemini (${modelo}) falló: ${codigo}${seguro ? ` · ${seguro}` : ""}`);
+}
+
+/** Solo en desarrollo: avisa de que se pasa al siguiente modelo de la cadena. */
+function registrarCambioDeModelo(anterior: string, siguiente: string): void {
+  if (process.env.NODE_ENV !== "development") return;
+  console.warn(`[IA] Gemini (${anterior}) no respondió: se prueba el respaldo ${siguiente}`);
 }
 
 /** Solo en desarrollo: avisa de que se repite la petición sin esquema (sin clave ni prompt). */
@@ -167,12 +185,13 @@ async function hacerPeticion(
   }
 }
 
-/** Prueba un modelo, con reintentos ante 429/503 mientras quede tiempo. */
+/** Prueba un modelo, con hasta `reintentos` reintentos ante 429/503 mientras quede tiempo. */
 async function probarModelo(
   modelo: string,
   prompt: PromptIA,
   clave: string,
   restanteMs: () => number,
+  reintentos: number,
 ): Promise<ResultadoModelo> {
   for (let intento = 0; ; intento++) {
     const tope = restanteMs();
@@ -203,7 +222,7 @@ async function probarModelo(
     if (codigo === 429 || codigo === 503) {
       const espera = ESPERAS_REINTENTO_MS[intento] ?? 0;
       // Solo se reintenta si, tras la espera, aún queda tiempo para otra petición.
-      if (intento < REINTENTOS_MAXIMOS && restanteMs() > espera) {
+      if (intento < reintentos && restanteMs() > espera) {
         await esperar(espera);
         continue;
       }
@@ -237,17 +256,19 @@ async function probarConEsquema(
   clave: string,
   restanteMs: () => number,
   usarEsquema: boolean,
+  reintentos: number,
 ): Promise<ResultadoModelo> {
   const primero = await probarModelo(
     modelo,
     usarEsquema ? prompt : sinEsquema(prompt),
     clave,
     restanteMs,
+    reintentos,
   );
   if (primero.ok || !primero.esquemaRechazado) return primero;
 
   registrarReintentoSinEsquema(modelo);
-  const segundo = await probarModelo(modelo, sinEsquema(prompt), clave, restanteMs);
+  const segundo = await probarModelo(modelo, sinEsquema(prompt), clave, restanteMs, reintentos);
   if (segundo.ok) return segundo;
   // Un 400 sin esquema tras rechazar el esquema: puede que sea cosa de este modelo.
   return { ...segundo, respaldo: segundo.respaldo || segundo.codigo === 400, esquemaRechazado: true };
@@ -255,11 +276,14 @@ async function probarConEsquema(
 
 /**
  * Envía el prompt a Gemini (API de Interactions) pidiendo la respuesta en JSON y devuelve el
- * texto tal cual (se valida después en `respuestas.ts`). Ante 429/503 reintenta; ante un 400
- * con esquema repite sin esquema; si el modelo principal sigue fallando prueba con
- * `GEMINI_MODEL_RESPALDO`. Si el principal ya rechazó el esquema, el respaldo va directamente
- * sin esquema (el esquema es el mismo y lo más probable es que lo rechace también; así se
- * ahorra una petición dentro del presupuesto). Todo dentro de un único presupuesto de
+ * texto tal cual (se valida después en `respuestas.ts`). Ante 429/503 reintenta (ver
+ * `reintentosPorModelo`); ante un 400 con esquema repite sin esquema; si el modelo principal
+ * sigue fallando prueba, en orden, los modelos de `GEMINI_MODEL_RESPALDO` hasta que uno
+ * responda. En cuanto un modelo rechaza el esquema, los siguientes van directamente sin
+ * esquema (es el mismo y lo más probable es que lo rechacen también; así se ahorran
+ * peticiones dentro del presupuesto). Se deja de probar si el fallo no se arregla cambiando
+ * de modelo (401/403, 400 sin esquema, respuesta no válida) o si se agota el tiempo; se
+ * devuelve el motivo del último fallo. Todo dentro de un único presupuesto de
  * `tiempoMaximoMs` y como una sola llamada (un solo uso del límite diario). Sin clave no
  * hace ninguna petición.
  */
@@ -272,22 +296,26 @@ export async function llamarGemini(
 
   const inicio = Date.now();
   const restanteMs = () => tiempoMaximoMs - (Date.now() - inicio);
+  const modelos = [config.modelo, ...config.modelosRespaldo];
 
-  let resultado = await probarConEsquema(config.modelo, prompt, config.clave, restanteMs, true);
-  if (
-    !resultado.ok &&
-    resultado.respaldo &&
-    config.modeloRespaldo !== null &&
-    restanteMs() > 0
-  ) {
+  let resultado: ResultadoModelo | null = null;
+  let usarEsquema = true;
+  for (const [indice, modelo] of modelos.entries()) {
+    if (resultado !== null) {
+      if (resultado.ok || !resultado.respaldo || restanteMs() <= 0) break;
+      if (resultado.esquemaRechazado) usarEsquema = false;
+      registrarCambioDeModelo(modelos[indice - 1], modelo);
+    }
     resultado = await probarConEsquema(
-      config.modeloRespaldo,
+      modelo,
       prompt,
       config.clave,
       restanteMs,
-      !resultado.esquemaRechazado,
+      usarEsquema,
+      reintentosPorModelo(indice, modelos.length),
     );
   }
+  if (resultado === null) return { ok: false, motivo: "error" };
   return resultado.ok ? resultado : { ok: false, motivo: resultado.motivo };
 }
 
