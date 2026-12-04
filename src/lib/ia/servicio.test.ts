@@ -272,3 +272,89 @@ describe("pedirPropuestaIA: titular y resumen adaptados a la oferta (C2.6a)", ()
     expect(valoresInicialesVersion(propuestaParaFormulario(r.datos)).titular).toBe("");
   });
 });
+
+describe("pedirPropuestaIA: selección y orden adaptados a la oferta (C2.6b)", () => {
+  const FIGMA = "44444444-4444-4444-8444-444444444444";
+  const CLAUDE = "55555555-5555-4555-8555-555555555555";
+  const INGLES = "66666666-6666-4666-8666-666666666666";
+  const REACT = "77777777-7777-4777-8777-777777777777";
+  const CLIENTE = "88888888-8888-4888-8888-888888888888";
+  const base = { entidad: null, fecha_inicio: null, fecha_fin: null, descripcion: null, etiquetas: [] };
+  const datosPersona = datosPersonaParaIA(null, [
+    { ...base, id: A, tipo: "experiencia", titulo: "Desarrolladora front-end" },
+    { ...base, id: FIGMA, tipo: "curso", titulo: "Diseño de interfaces con Figma" },
+    { ...base, id: CLAUDE, tipo: "curso", titulo: "IA aplicada: agentes con Claude Code" },
+    { ...base, id: INGLES, tipo: "aptitud", titulo: "Inglés C1" },
+    { ...base, id: REACT, tipo: "aptitud", titulo: "React" },
+    { ...base, id: CLIENTE, tipo: "aptitud", titulo: "Atención al cliente" },
+  ]);
+  const pedir = (oferta: string, respuesta: unknown) =>
+    pedirPropuestaIA(
+      promptAdaptarOferta(datosPersona, oferta),
+      (json) => validarPropuestaVersion(json, { datosPersona, oferta }),
+      dependencias({ respuesta: { ok: true, texto: JSON.stringify(respuesta) } }),
+    );
+
+  it("si la IA deja fuera lo que la oferta nombra (Figma, IA), se añade con un motivo sin IA y es editable", async () => {
+    const oferta =
+      "Diseñadora front-end. Prototipos en Figma y uso práctico de herramientas de IA. Atención al detalle.";
+    const r = await pedir(oferta, {
+      n: "Front-end",
+      t: "Desarrolladora front-end",
+      r: "Resumen.",
+      e: [{ id: A, m: "Experiencia front-end, que pide la oferta." }],
+      k: [],
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    // Se añaden el curso de Figma y el de IA; no «Atención al cliente» («atención» es genérica).
+    expect(r.datos.elementos).toEqual([A, FIGMA, CLAUDE]);
+    expect(motivoDeElemento(r.datos.motivos, FIGMA)).toBe("La oferta menciona «Figma».");
+    expect(motivoDeElemento(r.datos.motivos, CLAUDE)).toBe("La oferta menciona «IA».");
+    expect(motivoDeElemento(r.datos.motivos, CLIENTE)).toBeNull();
+    // Llegan al formulario como marcados a mano: la persona puede desmarcarlos antes de guardar.
+    expect(valoresInicialesVersion(propuestaParaFormulario(r.datos)).ajustes).toEqual({
+      marcados: [A, FIGMA, CLAUDE],
+      desmarcados: [],
+    });
+  });
+
+  it("no duplica lo que la IA ya propuso ni pasa del límite de elementos", async () => {
+    const r = await pedir("Prototipos en Figma.", {
+      n: "Front-end",
+      e: [{ id: FIGMA, m: "Figma, que pide la oferta." }, { id: FIGMA, m: "Repetido." }],
+    });
+    expect(r.ok && r.datos.elementos).toEqual([FIGMA]);
+    expect(r.ok && r.datos.motivos).toEqual({ [FIGMA]: "Figma, que pide la oferta." });
+    // Límite: con la lista de la IA ya llena, no se añade nada.
+    const llenos = Array.from({ length: LIMITES_VERSION.elementos }, (_, i) =>
+      `${String(i).padStart(8, "0")}-0000-4000-8000-000000000000`,
+    );
+    const muchos = datosPersonaParaIA(null, [
+      ...llenos.map((id) => ({ ...base, id, tipo: "proyecto" as const, titulo: "Proyecto web" })),
+      { ...base, id: FIGMA, tipo: "curso", titulo: "Diseño de interfaces con Figma" },
+    ]);
+    const oferta = "Prototipos en Figma.";
+    const lleno = await pedirPropuestaIA(
+      promptAdaptarOferta(muchos, oferta),
+      (json) => validarPropuestaVersion(json, { datosPersona: muchos, oferta }),
+      dependencias({ respuesta: { ok: true, texto: JSON.stringify({ n: "Web", e: llenos }) } }),
+    );
+    expect(lleno.ok && lleno.datos.elementos).toEqual(llenos);
+  });
+
+  it("aptitudes: primero las técnicas relacionadas con la oferta, los idiomas al final (orden inicial del formulario)", async () => {
+    const r = await pedir("Front-end con React. Inglés C1.", {
+      n: "Front-end",
+      e: [
+        { id: INGLES, m: "Inglés C1, que pide la oferta." },
+        { id: A, m: "Front-end." },
+        { id: REACT, m: "React, que pide la oferta." },
+      ],
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.datos.elementos).toEqual([REACT, A, INGLES]);
+    expect(valoresInicialesVersion(propuestaParaFormulario(r.datos)).orden).toEqual([REACT, A, INGLES]);
+  });
+});

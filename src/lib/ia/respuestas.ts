@@ -246,6 +246,293 @@ export function leerElementosPropuestos(
   return resultado;
 }
 
+/** Elemento tal como se mira para la red de seguridad y el orden de aptitudes (C2.6b). */
+type ElementoParaRevisar = Pick<
+  DatosPersonaIA["elementos"][number],
+  "id" | "tipo" | "titulo" | "etiquetas"
+>;
+
+/**
+ * Palabras que no cuentan como «algo que la oferta nombra» en la red de seguridad (C2.6b),
+ * escritas en minúsculas y sin tildes. Se ha elegido una lista de exclusión (y no recortar
+ * la oferta por encabezados como «Ofrecemos» o «Protección de datos») porque las ofertas
+ * pegadas de los portales pierden a menudo los saltos de línea y los encabezados, y una
+ * lista es determinista y fácil de ampliar. Tampoco se exige mayúscula en el elemento,
+ * porque en los CV en español es habitual escribir los títulos con mayúsculas («Grado en
+ * Trabajo Social») y se perderían términos válidos al inicio («Inglés B2», «Figma avanzado»).
+ * Grupos:
+ * - palabras vacías de 3 o más letras (artículos, preposiciones...), en español e inglés;
+ * - genéricas de cualquier oferta o CV («gestión», «equipo», «experiencia»...). «atención»
+ *   y «cliente(s)» están aquí porque «atención al detalle» u «orientación al cliente» no
+ *   indican relación con «Atención al cliente» (de esos casos se encarga el prompt);
+ * - lo que suele ir en «Ofrecemos…» (beneficios, contrato, modalidad, horario...);
+ * - las cláusulas de protección de datos (RGPD) y de igualdad y diversidad;
+ * - ciudades y comunidades autónomas habituales (ubicación del puesto, no una competencia);
+ * - encabezados y verbos con los que se abren las secciones («Funciones», «Requisitos»...);
+ * - direcciones («Calle», «Avenida»...);
+ * - prefijos de marca (Google, Microsoft, Adobe...): cuenta el producto, no la marca.
+ * Además (C2.6b, ronda 3), una palabra del título solo cuenta si en la oferta aparece con
+ * mayúscula inicial, salvo excepciones (ver `terminoNombradoEnOferta`): así las palabras de
+ * condiciones y cláusulas, que van en minúscula («obra», «turno», «sexo»), no entran aunque
+ * falten en esta lista.
+ */
+export const PALABRAS_IGNORADAS: ReadonlySet<string> = new Set([
+  // Palabras vacías.
+  "con", "del", "las", "los", "una", "uno", "unos", "unas", "por", "para", "sin", "sobre",
+  "entre", "desde", "hasta", "como", "que", "sus", "mis", "tus", "este", "esta", "estos",
+  "estas", "ese", "esa", "muy", "mas", "and", "the", "for", "with", "from", "your", "our",
+  // Genéricas.
+  "gestion", "equipo", "equipos", "experiencia", "trabajo", "trabajos", "desarrollo",
+  "formacion", "curso", "cursos", "nivel", "atencion", "conocimiento", "conocimientos",
+  "basico", "basica", "intermedio", "intermedia", "avanzado", "avanzada", "uso", "manejo",
+  "herramienta", "herramientas", "proyecto", "proyectos", "practica", "practicas", "practico",
+  "tecnico", "tecnica", "profesional", "profesionales", "empresa", "empresas", "puesto",
+  "area", "perfil", "capacidad", "habilidad", "habilidades", "competencia", "competencias",
+  "introduccion", "fundamentos", "grado", "master", "titulo", "certificado", "certificacion",
+  "ano", "anos", "online", "presencial", "general", "nuevo", "nueva", "buen", "buena", "alto",
+  "alta", "datos", "informacion", "persona", "personas", "personal", "empleo", "oferta",
+  "cliente", "clientes", "orientacion", "comunicacion", "seleccion", "proceso", "procesos",
+  "departamento", "sector", "responsable", "responsables", "direccion", "recursos", "humanos",
+  "rrhh", "social", "sociales", "compania", "grupo", "sede", "oficina", "oficinas",
+  // «Ofrecemos…»: contrato, beneficios, modalidad.
+  "contrato", "salario", "sueldo", "retribucion", "jornada", "horario", "beneficios",
+  "seguridad", "seguro", "seguros", "salud", "medico", "teletrabajo", "remoto", "remota",
+  "hibrido", "hibrida", "flexible", "flexibilidad", "conciliacion", "ambiente", "laboral",
+  "laborales", "indefinido", "indefinida", "incorporacion", "inmediata", "estabilidad",
+  "crecimiento", "carrera", "plan", "vacaciones", "restaurante", "transporte", "guarderia",
+  "productividad",
+  // Condiciones del puesto (requisitos de contrato, horario, desplazamiento...).
+  "superior", "inferior", "obra", "servicio", "servicios", "turno", "turnos", "horas",
+  "semanales", "semana", "manana", "tarde", "noche", "convenio", "vehiculo", "propio",
+  "disponibilidad", "desplazamiento", "desplazarse", "cargo", "actualizado", "minima", "minimo",
+  "verano", "invierno", "primavera", "otono", "temporada", "centro", "centros", "sesion",
+  "sesiones", "dia", "dias", "mes", "meses", "semanal", "mensual",
+  // Encabezados y verbos con los que se abren las secciones de una oferta.
+  "funciones", "requisitos", "ofrecemos", "valoramos", "valorara", "valorable", "buscamos",
+  "imprescindible", "incorporamos", "garantizamos", "promovemos",
+  // Cláusulas de protección de datos y de igualdad y diversidad.
+  "proteccion", "privacidad", "rgpd", "ue", "tratamiento", "reglamento", "acceso", "derecho",
+  "derechos", "finalidad", "legitimacion", "consentimiento", "conservacion", "supresion",
+  "rectificacion", "oposicion", "portabilidad", "postal", "correo", "contacto", "igualdad",
+  "oportunidades", "diversidad", "inclusion", "discriminacion", "genero", "discapacidad",
+  "candidatura", "candidaturas", "sexo", "edad", "origen", "religion", "raza", "trato",
+  "normativa", "vigente", "fichero", "titularidad", "delegado", "plataforma",
+  // Prefijos de marca: solo cuenta el producto («Office», «Workspace», «Photoshop», «Ads»),
+  // para que «Google Ads» no entre por «Google Workspace».
+  "google", "microsoft", "adobe", "amazon", "apple", "meta",
+  // Direcciones (de la empresa o del centro de trabajo).
+  "calle", "avenida", "plaza", "paseo",
+  // Ciudades y comunidades autónomas.
+  "espana", "madrid", "barcelona", "valencia", "sevilla", "bilbao", "malaga", "zaragoza",
+  "murcia", "palma", "alicante", "cordoba", "valladolid", "vigo", "gijon", "granada",
+  "coruna", "vitoria", "pamplona", "santander", "oviedo", "salamanca", "cadiz", "toledo",
+  "burgos", "cataluna", "andalucia", "galicia", "asturias", "cantabria", "navarra", "aragon",
+  "extremadura", "canarias", "baleares", "euskadi", "castilla", "mancha", "rioja",
+]);
+
+/** Longitud máxima de una sigla sin cifras («IA», «SQL», «HTML»...). Ver `esSigla`. */
+export const LONGITUD_MAXIMA_SIGLA = 5;
+
+/** Longitud mínima (en letras) de un término normal de la red de seguridad. */
+export const LONGITUD_MINIMA_TERMINO = 3;
+
+/** Palabras sueltas de un título o etiqueta («Node.js», «C++» y «e-commerce» quedan enteras). */
+function palabrasDe(texto: string): string[] {
+  return texto.match(/[\p{L}\p{N}]+(?:[.-][\p{L}\p{N}]+)*[+#]*/gu) ?? [];
+}
+
+/** true si `sigla` aparece en `texto` tal cual (mayúsculas incluidas) como palabra suelta. */
+function siglaApareceEn(sigla: string, texto: string): boolean {
+  return new RegExp(`(^|[^\\p{L}\\p{N}])${sigla}(?=$|[^\\p{L}\\p{N}])`, "u").test(texto);
+}
+
+/** true si es una sigla: 2 o más mayúsculas y cifras, con alguna letra («IA», «SQL», «SSCE0110»). */
+function esSigla(palabra: string): boolean {
+  if (!/^[\p{Lu}\p{N}]{2,}$/u.test(palabra) || !/\p{L}/u.test(palabra)) return false;
+  // Una palabra larga en mayúsculas sin cifras («DEPENDIENTA», de un título escrito todo en
+  // mayúsculas) no es una sigla: como mucho 5 letras («IA», «SQL», «RRHH») o con cifras.
+  return /\p{N}/u.test(palabra) || Array.from(palabra).length <= LONGITUD_MAXIMA_SIGLA;
+}
+
+/** Texto sin tildes pero conservando mayúsculas y minúsculas. */
+function quitarTildes(valor: string): string {
+  return valor.normalize("NFD").replace(/\p{M}/gu, "");
+}
+
+/**
+ * true si `palabra` aparece en `texto` como palabra completa (sin distinguir tildes) y al
+ * menos una vez con la primera letra en mayúscula («Figma», «Moodle», «Pedagogía»). Cuenta
+ * también al inicio de una frase o de una línea (las herramientas suelen ir en listas:
+ * «- Figma», «• Figma»), pero NO cuentan las apariciones que solo van en mayúscula por su
+ * posición: la primera palabra de todo el texto (suele ser el puesto o la empresa:
+ * «Academia líder…») y la palabra seguida de «:» (un encabezado: «Funciones:»).
+ */
+function apareceConMayuscula(palabra: string, texto: string): boolean {
+  const buscada = quitarTildes(palabra.trim());
+  if (buscada === "") return false;
+  const escapada = buscada.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const patron = new RegExp(`(^|[^\\p{L}\\p{N}])(${escapada})(?=$|[^\\p{L}\\p{N}])`, "giu");
+  const limpio = quitarTildes(texto);
+  for (const m of limpio.matchAll(patron)) {
+    if (!/^\p{Lu}/u.test(m[2])) continue;
+    const inicio = m.index + m[1].length;
+    const fin = inicio + m[2].length;
+    if (limpio.slice(0, inicio).trim() === "") continue;
+    if (/^[ \t]*:/.test(limpio.slice(fin))) continue;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Palabras del título y de las etiquetas, cada una con su prioridad para citarla en el motivo
+ * (menor = más específica): 0 = siglas («IA», «SQL», «SSCE0110», ver `esSigla`); 1 = en el
+ * título, con mayúscula y no al inicio («Figma», «Claude», «React»), o cualquier palabra de
+ * las etiquetas (las elige la persona como palabras clave); 2 = el resto.
+ */
+function palabrasConPrioridad(
+  elemento: Pick<ElementoParaRevisar, "titulo" | "etiquetas">,
+): { palabra: string; prioridad: number; deEtiqueta: boolean }[] {
+  const delTitulo = palabrasDe(elemento.titulo).map((palabra, i) => ({
+    palabra,
+    deEtiqueta: false,
+    prioridad: esSigla(palabra) ? 0 : i > 0 && /^\p{Lu}/u.test(palabra) ? 1 : 2,
+  }));
+  const deEtiquetas = elemento.etiquetas
+    .flatMap(palabrasDe)
+    .map((palabra) => ({ palabra, prioridad: esSigla(palabra) ? 0 : 1, deEtiqueta: true }));
+  return [...delTitulo, ...deEtiquetas];
+}
+
+/** true si `palabra` (del elemento) cuenta como nombrada en la oferta (ver abajo). */
+function palabraNombradaEnOferta(palabra: string, deEtiqueta: boolean, oferta: string): boolean {
+  const normalizada = normalizarParaBuscar(palabra);
+  if (PALABRAS_IGNORADAS.has(normalizada)) return false;
+  if (/^\p{Lu}{2}$/u.test(palabra)) return siglaApareceEn(palabra, oferta);
+  if (Array.from(normalizada).length < LONGITUD_MINIMA_TERMINO) return false;
+  if (!/\p{L}/u.test(normalizada)) return false;
+  if (!apareceEn(palabra, oferta)) return false;
+  if (deEtiqueta || esSigla(palabra) || IDIOMAS.has(normalizada)) return true;
+  return apareceConMayuscula(palabra, oferta);
+}
+
+/**
+ * Red de seguridad (C2.6b): término del título o de las etiquetas del elemento que la oferta
+ * nombra literalmente, tal como está escrito en el elemento, o null si no hay ninguno.
+ * Criterio conservador, para no meter ruido:
+ * - se mira solo el título y las etiquetas (no la descripción ni la entidad);
+ * - cada palabra se compara como `apareceEn` (palabra completa, sin mayúsculas ni tildes);
+ * - el término debe tener al menos `LONGITUD_MINIMA_TERMINO` caracteres, alguna letra (no
+ *   vale un número suelto) y no estar en `PALABRAS_IGNORADAS`;
+ * - excepción para siglas de 2 letras («IA», «UX», «QA»): cuentan solo si están en
+ *   mayúsculas en el elemento y aparecen también en mayúsculas, como palabra suelta, en la
+ *   oferta («ia» en minúsculas o «Ia» no cuentan);
+ * - filtro de mayúscula (ronda 3): una palabra del título solo cuenta si en la oferta aparece
+ *   al menos una vez con mayúscula inicial («prototipos en Figma», «Grado en Pedagogía»). Las
+ *   palabras de condiciones y cláusulas van en minúscula («contrato por obra», «turno de
+ *   tarde», «sexo, edad») y quedan fuera de raíz. Excepciones, que cuentan aunque la oferta
+ *   las escriba en minúscula: las palabras de las etiquetas (las elige la persona), las
+ *   siglas del elemento («AWS» frente a «aws») y los idiomas de `IDIOMAS` («inglés alto»).
+ *   Coste asumido: un requisito escrito solo en minúscula («carnet de conducir B», «figma»)
+ *   no entra por la red; de eso se encarga el prompt (regla prioritaria).
+ * Si coinciden varios, se cita el más específico y, a igualdad, el primero (ver
+ * `palabrasConPrioridad`): en «Diseño de interfaces con Figma», «Figma» antes que «Diseño»;
+ * en «Certificado de Profesionalidad SSCE0110», «SSCE0110»; en «Inglés B2», «Inglés».
+ */
+export function terminoNombradoEnOferta(
+  elemento: Pick<ElementoParaRevisar, "titulo" | "etiquetas">,
+  oferta: string,
+): string | null {
+  const coinciden = palabrasConPrioridad(elemento).filter((p) =>
+    palabraNombradaEnOferta(p.palabra, p.deEtiqueta, oferta),
+  );
+  let mejor: (typeof coinciden)[number] | null = null;
+  for (const p of coinciden) if (mejor === null || p.prioridad < mejor.prioridad) mejor = p;
+  return mejor?.palabra ?? null;
+}
+
+/**
+ * Red de seguridad (C2.6b), porque la IA no siempre obedece la regla de incluir lo que la
+ * oferta nombra: añade al final de `propuestos`, en el orden de `elementos`, los que no
+ * estaban ya y tienen un término nombrado en la oferta (`terminoNombradoEnOferta`), sin
+ * pasar de `maximo` elementos en total. El motivo de cada añadido se genera sin IA y solo
+ * cita el término literal: «La oferta menciona «Figma».». No quita ni reordena lo propuesto
+ * por la IA, y todo sigue siendo una propuesta que la persona revisa antes de guardar.
+ */
+export function completarConLaOferta(
+  propuestos: ElementoPropuesto[],
+  elementos: Pick<ElementoParaRevisar, "id" | "titulo" | "etiquetas">[],
+  oferta: string,
+  maximo: number,
+): ElementoPropuesto[] {
+  const resultado = propuestos.slice(0, Math.max(0, maximo));
+  const ya = new Set(resultado.map((e) => e.id));
+  for (const elemento of elementos) {
+    if (resultado.length >= maximo) break;
+    if (ya.has(elemento.id)) continue;
+    const termino = terminoNombradoEnOferta(elemento, oferta);
+    if (termino === null) continue;
+    ya.add(elemento.id);
+    resultado.push({ id: elemento.id, motivo: `La oferta menciona «${termino}».` });
+  }
+  return resultado;
+}
+
+/** Idiomas que se reconocen como primera palabra del título de una aptitud (minúsculas y sin tildes). */
+export const IDIOMAS: ReadonlySet<string> = new Set([
+  "espanol", "castellano", "ingles", "frances", "aleman", "italiano", "portugues", "catalan",
+  "valenciano", "gallego", "euskera", "chino", "mandarin", "japones", "coreano", "arabe",
+  "ruso", "neerlandes", "holandes", "sueco", "noruego", "danes", "finlandes", "polaco",
+  "rumano", "griego", "turco", "hindi", "hebreo", "ucraniano", "checo", "hungaro",
+]);
+
+/** Etiquetas que marcan un elemento como idioma (minúsculas y sin tildes). */
+const ETIQUETAS_IDIOMA = new Set(["idioma", "idiomas", "lenguas", "language", "languages"]);
+
+/**
+ * true si una aptitud es un idioma (C2.6b). Criterio: su título es un idioma con nivel MCER
+ * («Inglés B2», `leerIdiomaConNivel` de la C2.2), o la primera palabra del título es un
+ * idioma de `IDIOMAS` («Inglés», «Francés (intermedio)»), o el título empieza por «Lengua de
+ * signos», o tiene la etiqueta «idioma(s)». «Lengua» sola no basta («Lengua y Literatura»
+ * es una materia, no un idioma).
+ */
+export function esIdioma(elemento: Pick<ElementoParaRevisar, "titulo" | "etiquetas">): boolean {
+  if (leerIdiomaConNivel(elemento.titulo) !== null) return true;
+  const palabras = palabrasDe(normalizarParaBuscar(elemento.titulo));
+  if (palabras[0] !== undefined && IDIOMAS.has(palabras[0])) return true;
+  if (palabras.slice(0, 3).join(" ") === "lengua de signos") return true;
+  return elemento.etiquetas.some((e) => ETIQUETAS_IDIOMA.has(normalizarParaBuscar(e.trim())));
+}
+
+/**
+ * Orden de las aptitudes en la propuesta (C2.6b). Dentro del tipo «aptitud»: primero las que
+ * no son idiomas y propuso la IA (en su orden), luego el resto de aptitudes que no son
+ * idiomas (por ejemplo, las añadidas por la red de seguridad) y al final los idiomas (ver
+ * `esIdioma`). Las aptitudes ocupan los mismos huecos de la lista que antes; los demás
+ * elementos no se mueven. No añade ni quita ids. La persona puede reordenar después a mano.
+ */
+export function ordenarAptitudes(
+  ids: string[],
+  elementos: Pick<ElementoParaRevisar, "id" | "tipo" | "titulo" | "etiquetas">[],
+  deLaIA: readonly string[],
+): string[] {
+  const porId = new Map(elementos.map((e) => [e.id, e]));
+  const esAptitud = (id: string) => porId.get(id)?.tipo === "aptitud";
+  const propuestaIA = new Set(deLaIA);
+  const grupo = (id: string): number => {
+    const elemento = porId.get(id);
+    if (elemento !== undefined && esIdioma(elemento)) return 2;
+    return propuestaIA.has(id) ? 0 : 1;
+  };
+  const aptitudes = ids
+    .filter(esAptitud)
+    .map((id, i) => ({ id, i, g: grupo(id) }))
+    .sort((a, b) => a.g - b.g || a.i - b.i)
+    .map((x) => x.id);
+  let siguiente = 0;
+  return ids.map((id) => (esAptitud(id) ? aptitudes[siguiente++] : id));
+}
+
 /** Propuesta de versión adaptada a una oferta (C2), ya validada. La persona la revisa. */
 export type PropuestaVersion = {
   nombre: string;
@@ -256,13 +543,19 @@ export type PropuestaVersion = {
   /** Ids de elementos que existen, sin repetir, en el orden propuesto. */
   elementos: string[];
   /**
-   * Por qué la IA incluye cada elemento (id → frase breve). Solo los elementos propuestos
+   * Por qué se incluye cada elemento (id → frase breve; de la IA o, en los añadidos por la red
+   * de seguridad de la C2.6b, generada sin IA). Solo los elementos propuestos
    * que traen motivo. Solo informativo: no se guarda en la versión.
    */
   motivos: Record<string, string>;
   /** Palabras clave de la oferta que no están en la información de la persona. Solo informativas. */
   palabrasQueFaltan: string[];
 };
+
+/** Si es texto, lo deja en una sola línea (cualquier espacio en blanco → un espacio). */
+function unaLinea(valor: unknown): unknown {
+  return typeof valor === "string" ? valor.replace(/\s+/g, " ") : valor;
+}
 
 /**
  * Valida la respuesta de la IA para la C2. Lee los campos cortos del esquema (`n`, `t`, `r`,
@@ -271,8 +564,13 @@ export type PropuestaVersion = {
  * (sin nombre o sin lista de elementos). Además:
  * - descarta los ids de elementos que no existen en los datos enviados y los repetidos, con
  *   su motivo (no-invención, ver `leerElementosPropuestos`);
- * - recorta nombre, titular y resumen a los límites de una versión; titular y resumen son
- *   opcionales (si faltan, por ejemplo en respuestas sin esquema, quedan en "");
+ * - red de seguridad (C2.6b): añade los elementos cuyo título o etiquetas nombra la oferta y
+ *   la IA no propuso (`completarConLaOferta`), sin pasar del límite de elementos;
+ * - ordena las aptitudes: técnicas propuestas por la IA, resto e idiomas al final
+ *   (`ordenarAptitudes`);
+ * - recorta nombre, titular y resumen a los límites de una versión; el titular se pasa antes a
+ *   una sola línea; titular y resumen son opcionales (si faltan, por ejemplo en respuestas
+ *   sin esquema, quedan en "");
  * - de las palabras clave, se queda solo con las que aparecen en la oferta y no aparecen
  *   en la información de la persona, y descarta los idiomas con nivel MCER que la persona
  *   tiene con un nivel igual o superior (`idiomaConNivelCubierto`).
@@ -287,8 +585,14 @@ export function validarPropuestaVersion(
   if (nombre === null || !Array.isArray(elementos)) return null;
 
   const existentes = contexto.datosPersona.elementos.map((e) => e.id);
-  const propuestos = leerElementosPropuestos(elementos, existentes).slice(
+  const deLaIA = leerElementosPropuestos(elementos, existentes).slice(
     0,
+    LIMITES_VERSION.elementos,
+  );
+  const propuestos = completarConLaOferta(
+    deLaIA,
+    contexto.datosPersona.elementos,
+    contexto.oferta,
     LIMITES_VERSION.elementos,
   );
   const motivos: Record<string, string> = {};
@@ -308,9 +612,13 @@ export function validarPropuestaVersion(
 
   return {
     nombre,
-    titular: leerTexto(leerCampo(json, "t", "titular"), LIMITES_VERSION.titular) ?? "",
+    titular: leerTexto(unaLinea(leerCampo(json, "t", "titular")), LIMITES_VERSION.titular) ?? "",
     resumen: leerTexto(leerCampo(json, "r", "resumen"), LIMITES_VERSION.resumen) ?? "",
-    elementos: propuestos.map((e) => e.id),
+    elementos: ordenarAptitudes(
+      propuestos.map((e) => e.id),
+      contexto.datosPersona.elementos,
+      deLaIA.map((e) => e.id),
+    ),
     motivos,
     palabrasQueFaltan,
   };

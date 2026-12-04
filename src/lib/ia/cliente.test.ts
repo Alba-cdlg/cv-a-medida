@@ -10,6 +10,7 @@ import {
 } from "./cliente";
 import type { ClienteUsos } from "./limite";
 import type { PromptIA } from "./prompts";
+import { MENSAJE_IA_NO_DISPONIBLE } from "./errores";
 import { pedirPropuestaIA } from "./servicio";
 
 const CLAVE = "clave-secreta-de-prueba";
@@ -537,6 +538,52 @@ describe("llamarGemini: tope de 30 s", () => {
     await vi.advanceTimersByTimeAsync(TIEMPO_MAXIMO_MS);
     expect(resultado).toEqual({ ok: false, motivo: "tiempo" });
     // Petición inicial y un reintento; no queda tiempo para el respaldo.
+    expect(fetchFalso).toHaveBeenCalledTimes(2);
+  });
+
+  it("400 de esquema a los 29 s y reintento sin esquema colgado → «tiempo» a los 30 s, sin respaldo y un solo uso (C2.6b)", async () => {
+    vi.stubEnv("GEMINI_MODEL_RESPALDO", "modelo-respaldo");
+    vi.useFakeTimers();
+    const conEsquema: PromptIA = {
+      ...prompt,
+      esquema: { type: "object", properties: { n: { type: "string" } }, required: ["n"] },
+    };
+    let i = 0;
+    const colgado = fetchColgado();
+    const fetchFalso = vi.fn(async (url: string, init: RequestInit) => {
+      i++;
+      if (i === 1) {
+        await new Promise((resolve) => setTimeout(resolve, 29_000));
+        return errorHttp(400, "too many states for serving");
+      }
+      return colgado(url, init);
+    });
+    vi.stubGlobal("fetch", fetchFalso);
+    const registrarUso = vi.fn(async () => true);
+    let motivo: unknown = null;
+    let resultado: unknown = null;
+    void pedirPropuestaIA(conEsquema, (json) => json, {
+      contarUsosHoy: async () => 0,
+      registrarUso,
+      iaConfigurada: () => true,
+      llamar: async (p) => {
+        const r = await llamarGemini(p);
+        motivo = r.ok ? null : r.motivo;
+        return r;
+      },
+    }).then((r) => (resultado = r));
+    await vi.advanceTimersByTimeAsync(TIEMPO_MAXIMO_MS - 1);
+    expect(resultado).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(motivo).toBe("tiempo");
+    expect(resultado).toEqual({ ok: false, error: MENSAJE_IA_NO_DISPONIBLE });
+    // Petición con esquema y reintento sin esquema; no queda tiempo para el respaldo.
+    expect(fetchFalso).toHaveBeenCalledTimes(2);
+    expect(cuerpoEnviado(fetchFalso, 1).model).toBe("modelo-principal");
+    expect(cuerpoEnviado(fetchFalso, 1).response_format).toEqual({ type: "text", mime_type: "application/json" });
+    expect(registrarUso).toHaveBeenCalledTimes(1);
+    // Nada sigue pendiente después de los 30 s.
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(fetchFalso).toHaveBeenCalledTimes(2);
   });
 
