@@ -12,6 +12,10 @@ export const NOMBRES_PLANTILLA: Record<Plantilla, string> = {
   ats: "ATS (texto sencillo)",
 };
 
+/** Mensaje fijo al borrar cuando el id no es válido o no hay ninguna versión propia con ese id. */
+export const VERSION_NO_ENCONTRADA =
+  "No hemos encontrado esa versión entre las tuyas. Puede que ya se haya borrado.";
+
 type ConEtiquetas = Pick<Elemento, "id" | "etiquetas">;
 
 /**

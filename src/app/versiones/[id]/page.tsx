@@ -43,6 +43,11 @@ export default async function PaginaVersion({ params }: Params) {
                 En el diálogo de imprimir, elige «Guardar como PDF» como destino.
               </p>
             </div>
+            <p>
+              <Link href={`/versiones/${datos.version.id}/borrar`} className="peligro">
+                Borrar esta versión
+              </Link>
+            </p>
           </>
         )}
       </div>

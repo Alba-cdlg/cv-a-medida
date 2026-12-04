@@ -85,7 +85,7 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
   *Acepta si:* al imprimir no salen fecha, título ni URL con las opciones por defecto del
   navegador, el CV conserva márgenes razonables y las tres plantillas caben en una A4.
 
-- [ ] **B3. Borrar versiones.** (Pedido por la persona tras probar la C2.6b.) En `/versiones`
+- [x] **B3. Borrar versiones.** (Pedido por la persona tras probar la C2.6b.) En `/versiones`
   y en la vista de cada versión (`/versiones/[id]`), un botón «Borrar» con confirmación
   previa, como el de los elementos. Solo se pueden borrar las versiones propias (RLS). Tras
   borrar desde la vista, volver a `/versiones` con un aviso.

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { borrarElemento } from "@/app/informacion/actions";
 import { ConfirmarBorrado } from "@/components/ConfirmarBorrado";
 import { obtenerSesion } from "@/lib/supabase/server";
 import { cargarElementoPropio } from "../../cargar";
@@ -25,7 +26,12 @@ export default async function PaginaBorrarElemento({ params }: { params: Promise
           No hemos podido cargar este elemento. Recarga la página en un momento.
         </p>
       ) : (
-        <ConfirmarBorrado id={elemento.id} titulo={elemento.titulo} />
+        <ConfirmarBorrado
+          id={elemento.id}
+          pregunta={`¿Seguro que quieres borrar «${elemento.titulo}» de tu trayectoria?`}
+          accion={borrarElemento}
+          volver="/informacion"
+        />
       )}
     </section>
   );
