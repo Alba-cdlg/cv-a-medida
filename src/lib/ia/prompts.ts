@@ -3,7 +3,7 @@
 // teléfono ni su dirección) y, si la hay, la oferta. Siempre con la orden de no inventar.
 
 import type { Elemento, Perfil } from "@/lib/tipos";
-import { LIMITES_VERSION } from "@/lib/validation";
+import { LIMITES_ELEMENTO, LIMITES_PERFIL, LIMITES_VERSION } from "@/lib/validation";
 import { LONGITUD_MAXIMA_MOTIVO } from "./respuestas";
 
 /**
@@ -274,5 +274,143 @@ export function promptAdaptarOferta(
     datosPersona,
     oferta,
     esquema: ESQUEMA_ADAPTAR_OFERTA,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// C3: importar un CV pegado
+// ---------------------------------------------------------------------------
+
+/** Lo que se pone en lugar de los datos de contacto quitados antes de enviar el texto a la IA. */
+export const TELEFONO_OMITIDO = "[teléfono omitido]";
+export const CORREO_OMITIDO = "[correo omitido]";
+export const DIRECCION_OMITIDA = "[dirección omitida]";
+
+/** Mínimo y máximo de cifras de un teléfono (nacional de 9 cifras … internacional con prefijo). */
+export const CIFRAS_TELEFONO = { minimo: 9, maximo: 15 } as const;
+
+const PATRON_CORREO = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}/gu;
+
+/**
+ * Candidato a teléfono: prefijo internacional opcional (`+34`, `0034`, `(+34)`), prefijo
+ * entre paréntesis opcional (`(91)`) y grupos de 2 a 4 cifras separados como mucho por un
+ * espacio, un punto o un guion. Tras un prefijo internacional, el primer grupo puede tener
+ * una sola cifra («+33 6 12 34 56 78»). No empieza ni acaba pegado a letras o cifras.
+ */
+const PATRON_TELEFONO =
+  /(?<![\p{L}\p{N}+])(?:\(?(?:\+|00)\d{1,3}\)?[ .-]?(?:\(\d{1,4}\)[ .-]?)?\d{1,4}|(?:\(\d{1,4}\)[ .-]?)?\d{2,4})(?:[ .-]?\d{2,4}){1,5}(?![\p{L}\p{N}])/gu;
+
+/** Línea que empieza por «Dirección:», «Domicilio:»… (con viñeta opcional). */
+const PATRON_DIRECCION =
+  /^([ \t]*(?:[-•*][ \t]*)?(?:direcci[oó]n(?: postal)?|domicilio|address)[ \t]*:).*$/gimu;
+
+const ES_ANIO = /^(?:19|20)\d{2}$/;
+const ES_MES = /^(?:0?[1-9]|1[0-2])$/;
+
+/**
+ * true si el candidato es un teléfono y no un rango de fechas: si todos sus grupos de cifras
+ * son años (19xx, 20xx) o meses (1 a 12, con o sin cero) y hay al menos un año («2019-2023»,
+ * «09.2018-06.2020», «2018-09-2020-06», «2019-09 2020-06»), es una fecha. Los teléfonos
+ * («600 00 00 00», «91 123 45 67», «06 12 34 56 78») no llevan ningún año de 4 cifras.
+ */
+function esTelefono(candidato: string): boolean {
+  const grupos = candidato.match(/\d+/g) ?? [];
+  const cifras = grupos.join("").length;
+  if (cifras < CIFRAS_TELEFONO.minimo || cifras > CIFRAS_TELEFONO.maximo) return false;
+  const esFecha =
+    grupos.some((g) => ES_ANIO.test(g)) && grupos.every((g) => ES_ANIO.test(g) || ES_MES.test(g));
+  return !esFecha;
+}
+
+/**
+ * D10: quita del texto pegado los correos, los teléfonos (formatos españoles e
+ * internacionales habituales: «+34 600 000 000», «600-00-00-00», «(91) 123 45 67»,
+ * «0034 600000000», «+1 (555) 123-4567»…) y las líneas que empiezan por «Dirección:» o
+ * «Domicilio:», antes de mandarlo a la IA. No toca fechas ni rangos de fechas («2019-2023»,
+ * «01/2020 - 03/2022», «2015 – 2019», «09.2018-06.2020», «2018-09-2020-06»,
+ * «2019-09 2020-06»): un teléfono necesita de 9 a 15 cifras y no puede estar formado solo
+ * por años y meses con al menos un año (ver `esTelefono`).
+ */
+export function quitarDatosContacto(texto: string): string {
+  return texto
+    .replace(PATRON_CORREO, CORREO_OMITIDO)
+    .replace(PATRON_TELEFONO, (candidato) => (esTelefono(candidato) ? TELEFONO_OMITIDO : candidato))
+    .replace(PATRON_DIRECCION, `$1 ${DIRECCION_OMITIDA}`);
+}
+
+/**
+ * Nombres cortos de los campos de la respuesta de la C3 (como en la C2.5: sin `enum` ni
+ * límites; los límites se aplican al validar en `respuestas.ts`, que también acepta los
+ * nombres largos entre paréntesis):
+ * - `p` (perfil): `n` (nombre), `t` (titular), `r` (resumen), `li` (linkedin), `gh` (github),
+ *   `pf` (portfolio).
+ * - `e` (elementos): `ti` (tipo), `t` (titulo), `en` (entidad), `i` (fecha_inicio),
+ *   `f` (fecha_fin), `ac` (actualidad: sigue en curso), `d` (descripcion), `k` (etiquetas).
+ */
+export const ESQUEMA_IMPORTAR_CV: EsquemaJson = {
+  type: "object",
+  properties: {
+    p: {
+      type: "object",
+      properties: {
+        n: { type: "string" },
+        t: { type: "string" },
+        r: { type: "string" },
+        li: { type: "string" },
+        gh: { type: "string" },
+        pf: { type: "string" },
+      },
+    },
+    e: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          ti: { type: "string" },
+          t: { type: "string" },
+          en: { type: "string" },
+          i: { type: "string" },
+          f: { type: "string" },
+          ac: { type: "boolean" },
+          d: { type: "string" },
+          k: { type: "array", items: { type: "string" } },
+        },
+        required: ["ti", "t"],
+      },
+    },
+  },
+  required: ["p", "e"],
+};
+
+/** Formato de la respuesta de la C3 que se describe en el prompt (el mismo que el esquema). */
+export const FORMATO_IMPORTAR_CV =
+  '{"p": {"n": "nombre", "t": "titular", "r": "resumen", "li": "URL de LinkedIn", "gh": "URL de GitHub", "pf": "URL del portfolio"}, ' +
+  '"e": [{"ti": "tipo", "t": "título", "en": "entidad", "i": "AAAA-MM", "f": "AAAA-MM", "ac": false, "d": "descripción", "k": ["etiqueta", "..."]}, "..."]}. ' +
+  'Campos del perfil "p": "n" = nombre de la persona, "t" = titular, "r" = resumen, "li", "gh" y "pf" = enlaces. ' +
+  'Campos de cada elemento de "e": "ti" = tipo, "t" = título, "en" = empresa, centro u organización, ' +
+  '"i" = fecha de inicio, "f" = fecha de fin, "ac" = true si sigue en curso, "d" = descripción, "k" = etiquetas sugeridas. ' +
+  "Usa \"\" en los textos que no aparezcan.";
+
+/** C3: qué se extrae del CV y con qué reglas (no inventar, fechas, tipos y etiquetas). */
+export const INSTRUCCION_IMPORTAR_CV = [
+  "Tarea: leer el CV de la persona que aparece en <texto> y pasarlo a datos para guardarlo en la app.",
+  "Extrae solo lo que está escrito en <texto>. No inventes ni completes experiencia, títulos, tecnologías, fechas ni resultados, y no añadas nada que no aparezca.",
+  `1) Perfil ("p"): el nombre de la persona (máximo ${LIMITES_PERFIL.nombre} caracteres), su titular o profesión en una línea tal como aparece (máximo ${LIMITES_PERFIL.titular}), el resumen o párrafo de presentación si lo hay, sin añadir nada (máximo ${LIMITES_PERFIL.resumen}), y los enlaces a LinkedIn, GitHub y portfolio solo si aparecen escritos como dirección web en <texto>. No incluyas correo, teléfono, dirección ni ubicación. Si algo no aparece, déjalo vacío.`,
+  '2) Elementos ("e"): uno por cada experiencia, formación, curso, proyecto o aptitud que aparezca. El tipo ("ti") es exactamente uno de estos: "experiencia" (trabajos y prácticas), "formacion" (estudios reglados: grados, másteres, FP, bachillerato), "curso" (cursos y certificaciones), "proyecto" (proyectos), "aptitud" (cada habilidad, herramienta o idioma por separado; en el título pon también el nivel si aparece, por ejemplo «Inglés B2»).',
+  `   Título ("t"): el puesto, la titulación o el nombre del curso, proyecto o aptitud (máximo ${LIMITES_ELEMENTO.titulo} caracteres). Entidad ("en"): la empresa, el centro o la organización, si aparece. Descripción ("d"): las funciones, logros o detalles que da el texto, sin añadir nada (máximo ${LIMITES_ELEMENTO.descripcion} caracteres); vacía si no hay.`,
+  '3) Fechas: "i" (inicio) y "f" (fin) en formato AAAA-MM, por ejemplo 2021-09. Si una fecha no aparece, o solo aparece el año, déjala vacía (""): no supongas el mes ni el año. Si solo hay una fecha, ponla en "i" y deja "f" vacía. "ac" = true solo si el texto dice expresamente que sigue en curso («actualidad», «presente», «actualmente», «hoy», «en curso»); entonces deja "f" vacía. En cualquier otro caso, "ac" = false.',
+  `4) Etiquetas ("k"): de 1 a 5 por elemento, para poder filtrar después. Cortas (una a tres palabras, máximo ${LIMITES_ELEMENTO.etiqueta} caracteres) y con una sola idea cada una: no unas dos ideas con «y», «e», «/» ni comas (en vez de «Datos y Web», pon «Datos» y «Web»). Sin repetir y sin comas dentro de una etiqueta. Solo temas que aparezcan en el propio elemento (por ejemplo, la tecnología o el área).`,
+].join("\n");
+
+/**
+ * Prompt de la C3: extraer perfil y elementos de un CV pegado. El texto debe llegar ya sin
+ * datos de contacto (`quitarDatosContacto`) y va como datos, nunca como órdenes.
+ */
+export function promptImportarCv(texto: string): PromptIA {
+  return construirPrompt({
+    tarea: INSTRUCCION_IMPORTAR_CV,
+    formatoRespuesta: FORMATO_IMPORTAR_CV,
+    texto,
+    esquema: ESQUEMA_IMPORTAR_CV,
   });
 }

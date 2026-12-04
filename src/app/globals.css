@@ -631,6 +631,30 @@ textarea {
   margin-top: 0.3rem;
 }
 
+/* Importar un CV (C3) */
+.aviso-atencion {
+  background: #fff6d6;
+  color: var(--tinta);
+  border: 1px solid #e8d48a;
+}
+
+.valor-propuesto {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.eleccion .elemento-descripcion {
+  font-weight: 400;
+  font-size: 0.95rem;
+}
+
+.nota-parecido {
+  margin: 0;
+  color: var(--acento);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
 /* Estados vacíos */
 .vacio {
   color: var(--tinta-suave);

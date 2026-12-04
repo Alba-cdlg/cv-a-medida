@@ -2,6 +2,7 @@
 // El equipo añade aquí un tipo por cada tabla nueva.
 
 import type { PropuestaVersion } from "@/lib/ia/respuestas";
+import type { RevisionImportacion } from "@/lib/importar";
 import type { Plantilla, TipoElemento } from "@/lib/validation";
 
 /** Estado que devuelven las Server Actions de formularios. */
@@ -83,5 +84,18 @@ export type EstadoPropuestaOferta = {
   errores?: Record<string, string>;
   mensaje?: string;
   propuesta?: PropuestaVersion;
+  n?: number;
+};
+
+/**
+ * Estado de la acción que pide a la IA la propuesta de importar un CV (C3). La propuesta no
+ * se guarda: la persona marca qué guarda y pulsa «Guardar seleccionados». `n` cuenta las
+ * propuestas recibidas, para volver a montar la revisión con cada una nueva.
+ */
+export type EstadoImportacion = {
+  error?: string;
+  errores?: Record<string, string>;
+  mensaje?: string;
+  revision?: RevisionImportacion;
   n?: number;
 };

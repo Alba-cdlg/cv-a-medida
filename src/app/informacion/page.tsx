@@ -55,6 +55,10 @@ export default async function PaginaInformacion({ searchParams }: { searchParams
   return (
     <section>
       <h1>Mi información</h1>
+      <p>
+        ¿Ya tienes un CV escrito? <Link href="/informacion/importar">Importar desde un CV</Link>{" "}
+        para que la IA te proponga tu perfil y tu trayectoria; tú eliges qué se guarda.
+      </p>
       <h2>Perfil</h2>
       {error ? (
         <p role="alert" className="aviso aviso-error">

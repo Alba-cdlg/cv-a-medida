@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   LIMITES_ELEMENTO,
+  LIMITES_IMPORTACION,
   LIMITES_OFERTA,
+  LIMITES_TEXTO_CV,
   LIMITES_PERFIL,
   LIMITES_VERSION,
   esPlantilla,
@@ -16,9 +18,11 @@ import {
   validarAcceso,
   validarElemento,
   validarFiltroEtiqueta,
+  validarImportacion,
   validarOferta,
   validarOrden,
   validarPerfil,
+  validarTextoCv,
   validarVersion,
   vistaPreviaEtiquetas,
 } from "./validation";
@@ -644,5 +648,117 @@ describe("validarOferta", () => {
       expect(r.datos).not.toContain("\r");
       expect(longitud(r.datos)).toBe(LIMITES_OFERTA.maximo - 1);
     }
+  });
+});
+
+describe("validarTextoCv", () => {
+  it("acepta un CV y normaliza los saltos de línea", () => {
+    const cv = "Ana Prueba\r\nDesarrolladora web en Acme desde 2021 hasta la actualidad.";
+    expect(validarTextoCv(`  ${cv}  `)).toEqual({ ok: true, datos: cv.replace("\r\n", "\n") });
+  });
+
+  it("rechaza un texto vacío o que no es texto", () => {
+    expect(validarTextoCv("   ")).toEqual({ ok: false, errores: { texto: "Pega el texto de tu CV." } });
+    expect(validarTextoCv(null).ok).toBe(false);
+  });
+
+  it("aplica los límites justos de longitud (caso límite)", () => {
+    expect(validarTextoCv("a".repeat(LIMITES_TEXTO_CV.minimo)).ok).toBe(true);
+    expect(validarTextoCv("a".repeat(LIMITES_TEXTO_CV.minimo - 1)).ok).toBe(false);
+    expect(validarTextoCv("a".repeat(LIMITES_TEXTO_CV.maximo)).ok).toBe(true);
+    const largo = validarTextoCv("a".repeat(LIMITES_TEXTO_CV.maximo + 1));
+    expect(largo.ok).toBe(false);
+    if (!largo.ok) expect(largo.errores.texto).toContain(String(LIMITES_TEXTO_CV.maximo));
+  });
+});
+
+describe("validarImportacion", () => {
+  const elemento = {
+    tipo: "experiencia",
+    titulo: "Desarrolladora web",
+    entidad: "Acme",
+    fecha_inicio: "2021-09",
+    fecha_fin: "",
+    descripcion: "",
+    enlace: "",
+    etiquetas: "Web, React",
+  };
+
+  it("valida los elementos marcados y solo los campos del perfil marcados", () => {
+    const r = validarImportacion({
+      elementos: [JSON.stringify(elemento)],
+      perfil: { titular: " Desarrolladora ", linkedin: "linkedin.com/in/ana", resumen: "" },
+    });
+    expect(r).toEqual({
+      ok: true,
+      datos: {
+        elementos: [
+          {
+            tipo: "experiencia",
+            titulo: "Desarrolladora web",
+            entidad: "Acme",
+            fecha_inicio: "2021-09-01",
+            fecha_fin: null,
+            descripcion: null,
+            enlace: null,
+            etiquetas: ["Web", "React"],
+          },
+        ],
+        // El resumen marcado pero vacío se ignora; el nombre no se ha marcado y no aparece.
+        perfil: { titular: "Desarrolladora", linkedin: "https://linkedin.com/in/ana" },
+      },
+    });
+  });
+
+  it("sin nada marcado no devuelve nada para guardar", () => {
+    expect(validarImportacion({ elementos: [], perfil: {} })).toEqual({
+      ok: false,
+      errores: { seleccion: "Marca al menos un elemento o un dato del perfil para guardarlo." },
+    });
+  });
+
+  it("rechaza todo si un elemento no es válido (manipulado en el navegador)", () => {
+    for (const malo of [
+      JSON.stringify({ ...elemento, tipo: "hobby" }),
+      JSON.stringify({ ...elemento, titulo: "x".repeat(LIMITES_ELEMENTO.titulo + 1) }),
+      JSON.stringify({ ...elemento, fecha_inicio: "2022-01", fecha_fin: "2021-01" }),
+      "no es json",
+      JSON.stringify([elemento]),
+      42,
+    ]) {
+      const r = validarImportacion({ elementos: [JSON.stringify(elemento), malo], perfil: {} });
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.errores.elementos).toBeDefined();
+    }
+  });
+
+  it("rechaza un dato del perfil no válido", () => {
+    const r = validarImportacion({
+      elementos: [JSON.stringify(elemento)],
+      perfil: { github: "no es una web", nombre: "x".repeat(LIMITES_PERFIL.nombre + 1) },
+    });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errores.perfil).toBeDefined();
+  });
+
+  it("acepta justo el máximo de elementos y rechaza uno más (caso límite)", () => {
+    const uno = JSON.stringify(elemento);
+    const justo = validarImportacion({
+      elementos: Array.from({ length: LIMITES_IMPORTACION.elementos }, () => uno),
+      perfil: {},
+    });
+    expect(justo.ok).toBe(true);
+    const demasiados = validarImportacion({
+      elementos: Array.from({ length: LIMITES_IMPORTACION.elementos + 1 }, () => uno),
+      perfil: {},
+    });
+    expect(demasiados.ok).toBe(false);
+  });
+
+  it("solo con el perfil marcado (sin elementos) también vale", () => {
+    expect(validarImportacion({ elementos: [], perfil: { nombre: "Ana" } })).toEqual({
+      ok: true,
+      datos: { elementos: [], perfil: { nombre: "Ana" } },
+    });
   });
 });

@@ -1,7 +1,20 @@
 // Validación de lo que devuelve la IA (funciones puras). Nada de la IA se usa sin pasar
 // por aquí; si no es válido, se muestra un error amable y no se guarda nada.
 
-import { LIMITES_VERSION } from "@/lib/validation";
+import {
+  CAMPOS_PERFIL_IMPORTABLES,
+  LIMITES_ELEMENTO,
+  LIMITES_IMPORTACION,
+  LIMITES_PERFIL,
+  LIMITES_VERSION,
+  TIPOS_ELEMENTO,
+  normalizarEnlace,
+  parsearEtiquetas,
+  parsearMes,
+  type CampoPerfilImportable,
+  type DatosElemento,
+  type TipoElemento,
+} from "@/lib/validation";
 import type { DatosPersonaIA } from "./prompts";
 
 /** Convierte el texto de la IA en JSON. Acepta que venga dentro de ```json ... ```. null si no es JSON. */
@@ -752,4 +765,211 @@ export function validarPropuestaVersion(
     motivos,
     palabrasQueFaltan,
   };
+}
+
+// ---------------------------------------------------------------------------
+// C3: importar un CV pegado
+// ---------------------------------------------------------------------------
+
+/** Perfil propuesto al importar un CV: solo estos campos (nunca correo, teléfono ni ubicación). */
+export type PerfilImportado = Record<CampoPerfilImportable, string | null>;
+
+/** Propuesta de la IA al importar un CV (C3), ya validada. La persona la revisa y marca qué guarda. */
+export type PropuestaImportacion = {
+  perfil: PerfilImportado;
+  /** Elementos con el mismo formato que los guardados (fechas `AAAA-MM-01`, sin enlace). */
+  elementos: DatosElemento[];
+};
+
+/**
+ * Tipo de elemento propuesto: uno de `TIPOS_ELEMENTO`, sin distinguir mayúsculas, tildes ni
+ * espacios en los extremos («Formación» → "formacion"). null si no es ninguno.
+ */
+export function leerTipoImportado(valor: unknown): TipoElemento | null {
+  if (typeof valor !== "string") return null;
+  const tipo = normalizarParaBuscar(valor.trim());
+  return (TIPOS_ELEMENTO as readonly string[]).includes(tipo) ? (tipo as TipoElemento) : null;
+}
+
+/**
+ * Fecha propuesta en el formato de los elementos (`AAAA-MM-01`). Acepta `AAAA-MM`, `MM/AAAA`
+ * (como `parsearMes`) y `AAAA-MM-DD` (se queda con el mes). Lo demás (solo el año, texto,
+ * meses imposibles o fuera de los límites) se queda vacío: null.
+ */
+export function leerFechaImportada(valor: unknown): string | null {
+  if (typeof valor !== "string") return null;
+  const limpio = valor.trim();
+  const conDia = /^(\d{4}-\d{1,2})-\d{1,2}$/.exec(limpio);
+  return parsearMes(conDia ? conDia[1] : limpio);
+}
+
+/** Palabras con las que un CV indica que algo sigue en curso (sin tildes y en minúsculas). */
+const EN_CURSO = new Set(["actualidad", "presente", "actualmente", "hoy", "en curso", "actual"]);
+
+/**
+ * Periodo de un elemento importado, con la regla de la app (`fecha_fin` null con inicio =
+ * actualidad):
+ * - si sigue en curso (`ac` = true, o la fecha de fin es «actualidad», «presente»…) y hay
+ *   inicio: inicio y fin null; sin inicio no se puede guardar «actualidad» y quedan vacías;
+ * - si solo hay una fecha (inicio o fin) es un momento concreto: inicio = fin = esa fecha
+ *   (así no se guarda como «actualidad» algo que el CV no dice que siga);
+ * - si la fin es anterior al inicio, las dos se quedan vacías.
+ */
+export function leerPeriodoImportado(
+  inicio: unknown,
+  fin: unknown,
+  enCurso: unknown,
+): { fecha_inicio: string | null; fecha_fin: string | null } {
+  const desde = leerFechaImportada(inicio);
+  const hasta = leerFechaImportada(fin);
+  const sigue =
+    enCurso === true ||
+    (typeof fin === "string" && EN_CURSO.has(normalizarParaBuscar(fin.trim())));
+  if (sigue && hasta === null) return { fecha_inicio: desde, fecha_fin: null };
+  if (desde === null && hasta === null) return { fecha_inicio: null, fecha_fin: null };
+  if (desde === null || hasta === null) {
+    const unica = desde ?? hasta;
+    return { fecha_inicio: unica, fecha_fin: unica };
+  }
+  if (hasta < desde) return { fecha_inicio: null, fecha_fin: null };
+  return { fecha_inicio: desde, fecha_fin: hasta };
+}
+
+/**
+ * Etiquetas sugeridas, normalizadas con las mismas reglas que `parsearEtiquetas` (sin
+ * espacios sobrantes, sin vacías ni repetidas sin distinguir mayúsculas; una etiqueta con
+ * comas se parte). Se descartan las de más de `LIMITES_ELEMENTO.etiqueta` caracteres y se
+ * queda con las `LIMITES_ELEMENTO.etiquetas` primeras. Acepta una lista o un texto con comas.
+ */
+export function leerEtiquetasImportadas(valor: unknown): string[] {
+  const lista = Array.isArray(valor) ? valor : [valor];
+  const texto = lista.filter((v): v is string => typeof v === "string").join(",");
+  return parsearEtiquetas(texto)
+    .filter((e) => Array.from(e).length <= LIMITES_ELEMENTO.etiqueta)
+    .slice(0, LIMITES_ELEMENTO.etiquetas);
+}
+
+/** Dirección sin protocolo, sin «www.» y sin «/» final, en minúsculas, para buscarla en el texto. */
+function urlParaBuscar(url: string): string {
+  return url
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/^www\./, "")
+    .replace(/\/+$/, "");
+}
+
+/** Dominio al que debe pertenecer cada enlace del perfil (el portfolio puede ser cualquiera). */
+const DOMINIO_ENLACE: Partial<Record<CampoPerfilImportable, string>> = {
+  linkedin: "linkedin.com",
+  github: "github.com",
+};
+
+/**
+ * Enlace del perfil propuesto: dirección web válida (`normalizarEnlace`, `https://` si no
+ * lo lleva), de como mucho `LIMITES_PERFIL.enlace` caracteres, del dominio que toca
+ * (LinkedIn o GitHub) y que aparezca escrita en el texto del CV (no-invención). null si no.
+ */
+export function leerEnlaceImportado(
+  valor: unknown,
+  campo: "linkedin" | "github" | "portfolio",
+  texto: string,
+): string | null {
+  if (typeof valor !== "string" || valor.trim() === "") return null;
+  const enlace = normalizarEnlace(valor.trim());
+  if (enlace === null || Array.from(enlace).length > LIMITES_PERFIL.enlace) return null;
+  const dominio = DOMINIO_ENLACE[campo];
+  const host = new URL(enlace).hostname.toLowerCase();
+  if (dominio && host !== dominio && !host.endsWith(`.${dominio}`)) return null;
+  const buscada = urlParaBuscar(enlace);
+  if (buscada === "" || !texto.toLowerCase().includes(buscada)) return null;
+  return enlace;
+}
+
+/** Nombre corto (esquema de la C3) y largo de cada campo del perfil. */
+const CORTO_PERFIL: Record<CampoPerfilImportable, string> = {
+  nombre: "n",
+  titular: "t",
+  resumen: "r",
+  linkedin: "li",
+  github: "gh",
+  portfolio: "pf",
+};
+
+/** Lee el perfil propuesto; lo que falte o no sea válido queda null. */
+function leerPerfilImportado(valor: unknown, texto: string): PerfilImportado {
+  const json = esObjeto(valor) ? valor : {};
+  const campo = (c: CampoPerfilImportable) => leerCampo(json, CORTO_PERFIL[c], c);
+  const perfil = Object.fromEntries(
+    CAMPOS_PERFIL_IMPORTABLES.map((c) => [c, null]),
+  ) as PerfilImportado;
+  perfil.nombre = leerTexto(unaLinea(campo("nombre")), LIMITES_PERFIL.nombre);
+  perfil.titular = leerTexto(unaLinea(campo("titular")), LIMITES_PERFIL.titular);
+  perfil.resumen = leerTexto(campo("resumen"), LIMITES_PERFIL.resumen);
+  for (const c of ["linkedin", "github", "portfolio"] as const)
+    perfil[c] = leerEnlaceImportado(campo(c), c, texto);
+  return perfil;
+}
+
+/** Clave para no repetir el mismo elemento en una propuesta (tipo, título y entidad). */
+function claveElementoImportado(e: Pick<DatosElemento, "tipo" | "titulo" | "entidad">): string {
+  const limpio = (v: string | null) => (v ?? "").toLocaleLowerCase("es").replace(/\s+/g, "");
+  return `${e.tipo}|${limpio(e.titulo)}|${limpio(e.entidad)}`;
+}
+
+/** Lee un elemento propuesto; null si no tiene un tipo permitido o no tiene título. */
+function leerElementoImportado(valor: unknown): DatosElemento | null {
+  if (!esObjeto(valor)) return null;
+  const tipo = leerTipoImportado(leerCampo(valor, "ti", "tipo"));
+  const titulo = leerTexto(unaLinea(leerCampo(valor, "t", "titulo")), LIMITES_ELEMENTO.titulo);
+  if (tipo === null || titulo === null) return null;
+  return {
+    tipo,
+    titulo,
+    entidad: leerTexto(unaLinea(leerCampo(valor, "en", "entidad")), LIMITES_ELEMENTO.entidad),
+    ...leerPeriodoImportado(
+      leerCampo(valor, "i", "fecha_inicio"),
+      leerCampo(valor, "f", "fecha_fin"),
+      leerCampo(valor, "ac", "actualidad"),
+    ),
+    descripcion: leerTexto(leerCampo(valor, "d", "descripcion"), LIMITES_ELEMENTO.descripcion),
+    enlace: null,
+    etiquetas: leerEtiquetasImportadas(leerCampo(valor, "k", "etiquetas")),
+  };
+}
+
+/**
+ * Valida la respuesta de la IA para la C3. Lee los campos cortos del esquema (`p`, `e`; ver
+ * `ESQUEMA_IMPORTAR_CV`) o, si no vienen, los largos (`perfil`, `elementos`). Devuelve null si
+ * no es un objeto o no trae la lista de elementos (la respuesta entera no vale). Además:
+ * - perfil: solo nombre, titular, resumen y enlaces (nunca correo, teléfono ni ubicación),
+ *   recortados a los límites del perfil; los enlaces solo si son válidos y aparecen en el
+ *   texto (`leerEnlaceImportado`);
+ * - elementos: descarta los de tipo no permitido o sin título y los repetidos (mismo tipo,
+ *   título y entidad); recorta los textos a los límites de los elementos; fechas no válidas
+ *   vacías (`leerPeriodoImportado`); etiquetas normalizadas (`leerEtiquetasImportadas`);
+ *   como mucho `LIMITES_IMPORTACION.elementos`.
+ * `texto` es el CV tal como se envió a la IA (ya sin datos de contacto).
+ */
+export function validarPropuestaImportacion(
+  json: unknown,
+  contexto: { texto: string },
+): PropuestaImportacion | null {
+  if (!esObjeto(json)) return null;
+  const lista = leerCampo(json, "e", "elementos");
+  if (!Array.isArray(lista)) return null;
+
+  const vistos = new Set<string>();
+  const elementos: DatosElemento[] = [];
+  for (const item of lista) {
+    if (elementos.length >= LIMITES_IMPORTACION.elementos) break;
+    const elemento = leerElementoImportado(item);
+    if (elemento === null) continue;
+    const clave = claveElementoImportado(elemento);
+    if (vistos.has(clave)) continue;
+    vistos.add(clave);
+    elementos.push(elemento);
+  }
+
+  return { perfil: leerPerfilImportado(leerCampo(json, "p", "perfil"), contexto.texto), elementos };
 }

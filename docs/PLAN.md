@@ -226,7 +226,7 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
   solo respaldo (como hasta ahora), varios respaldos probados en orden hasta que uno
   responde, todos fallan, tope de 30 s con varios respaldos y un solo uso por petición.
 
-- [ ] **C3. Importar un CV.** En `/informacion/importar`: pego el texto de un CV → la IA
+- [x] **C3. Importar un CV.** En `/informacion/importar`: pego el texto de un CV → la IA
   propone perfil y elementos con tipo, fechas y etiquetas sugeridas → marco cuáles guardo.
   *Acepta si:* nada se guarda hasta que pulso "Guardar seleccionados".
 
