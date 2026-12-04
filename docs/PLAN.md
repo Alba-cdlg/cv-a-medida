@@ -199,6 +199,18 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
   etiqueta no se añade y el texto de «Ofrecemos» o de RGPD no provoca coincidencias, y el
   prompt incluye la regla del resumen.
 
+- [x] **C2.8. Varios modelos de respaldo.** (Detectado por la persona al probar la C2.7 con
+  Gemini real: `gemini-3.5-flash-lite` y `gemini-3.8-flash` dieron 503 por alta demanda en
+  todos los reintentos, mientras `gemini-3.6-flash` y `gemini-3.1-flash-lite` respondían.)
+  `GEMINI_MODEL_RESPALDO` admite varios modelos separados por comas (por ejemplo,
+  `gemini-3.8-flash,gemini-3.6-flash,gemini-3.1-flash-lite`), que se prueban en orden tras el
+  principal. Se mantiene el tope total de 30 s (con menos reintentos por modelo si hay varios)
+  y todo cuenta como un solo uso del límite diario. Actualizar `.env.example`, la
+  documentación y los tests con la IA simulada.
+  *Acepta si:* hay tests con la IA simulada para: lista con espacios y comas sobrantes, un
+  solo respaldo (como hasta ahora), varios respaldos probados en orden hasta que uno
+  responde, todos fallan, tope de 30 s con varios respaldos y un solo uso por petición.
+
 - [ ] **C3. Importar un CV.** En `/informacion/importar`: pego el texto de un CV → la IA
   propone perfil y elementos con tipo, fechas y etiquetas sugeridas → marco cuáles guardo.
   *Acepta si:* nada se guarda hasta que pulso "Guardar seleccionados".

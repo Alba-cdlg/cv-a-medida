@@ -5,6 +5,7 @@ import {
   ESPERAS_REINTENTO_MS,
   llamarGemini,
   REINTENTOS_MAXIMOS,
+  reintentosPorModelo,
   SEMILLA_IA,
   TIEMPO_MAXIMO_MS,
 } from "./cliente";
@@ -66,6 +67,24 @@ function fetchColgado() {
         init.signal?.addEventListener("abort", () => reject(new DOMException("abort", "AbortError")));
       }),
   );
+}
+
+/** Gemini simulado que tarda `ms` en dar `respuesta()`, salvo que antes se aborte la petición. */
+function fetchLento(ms: number, respuesta: () => Response) {
+  return vi.fn(
+    (_url: string, init: RequestInit) =>
+      new Promise<Response>((resolve, reject) => {
+        const temporizador = setTimeout(() => resolve(respuesta()), ms);
+        init.signal?.addEventListener("abort", () => {
+          clearTimeout(temporizador);
+          reject(new DOMException("abort", "AbortError"));
+        });
+      }),
+  );
+}
+
+function modelosPedidos(fetchFalso: ReturnType<typeof vi.fn>): unknown[] {
+  return fetchFalso.mock.calls.map((_, n) => cuerpoEnviado(fetchFalso, n).model);
 }
 
 beforeEach(() => {
@@ -324,6 +343,227 @@ describe("llamarGemini: modelo de respaldo", () => {
     vi.stubGlobal("fetch", fetchFalso);
     expect(await llamarGemini(prompt)).toEqual({ ok: false, motivo: "error" });
     expect(fetchFalso).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("reintentosPorModelo", () => {
+  it("con uno o dos modelos, todos con los reintentos de siempre", () => {
+    expect(reintentosPorModelo(0, 1)).toBe(REINTENTOS_MAXIMOS);
+    expect(reintentosPorModelo(0, 2)).toBe(REINTENTOS_MAXIMOS);
+    expect(reintentosPorModelo(1, 2)).toBe(REINTENTOS_MAXIMOS);
+  });
+
+  it("con tres o más, el principal 1 y los respaldos ninguno", () => {
+    expect(reintentosPorModelo(0, 3)).toBe(1);
+    expect(reintentosPorModelo(1, 3)).toBe(0);
+    expect(reintentosPorModelo(2, 3)).toBe(0);
+    expect(reintentosPorModelo(4, 5)).toBe(0);
+  });
+
+  it("límite: exactamente tres modelos ya reduce los reintentos", () => {
+    expect(reintentosPorModelo(0, 3)).toBeLessThan(REINTENTOS_MAXIMOS);
+  });
+});
+
+describe("llamarGemini: varios modelos de respaldo (C2.8)", () => {
+  beforeEach(() => {
+    vi.stubEnv("GEMINI_MODEL_RESPALDO", "respaldo-a,respaldo-b,respaldo-c");
+  });
+
+  it("límite: lista con espacios, comas sobrantes, repetidos y el principal → cada modelo una vez y en orden", async () => {
+    vi.stubEnv(
+      "GEMINI_MODEL_RESPALDO",
+      " respaldo-a ,, models/respaldo-b , modelo-principal,respaldo-a, ,",
+    );
+    const fetchFalso = fetchConRespuestas(() => errorHttp(404));
+    vi.stubGlobal("fetch", fetchFalso);
+    expect(await llamarGemini(prompt)).toEqual({ ok: false, motivo: "error" });
+    expect(modelosPedidos(fetchFalso)).toEqual(["modelo-principal", "respaldo-a", "respaldo-b"]);
+  });
+
+  it("un solo respaldo funciona como hasta ahora (2 reintentos en cada modelo)", async () => {
+    vi.stubEnv("GEMINI_MODEL_RESPALDO", "respaldo-a");
+    vi.useFakeTimers();
+    const fetchFalso = fetchConRespuestas(() => errorHttp(503));
+    vi.stubGlobal("fetch", fetchFalso);
+    const promesa = llamarGemini(prompt);
+    await vi.runAllTimersAsync();
+    expect(await promesa).toEqual({ ok: false, motivo: "error" });
+    expect(modelosPedidos(fetchFalso)).toEqual([
+      "modelo-principal",
+      "modelo-principal",
+      "modelo-principal",
+      "respaldo-a",
+      "respaldo-a",
+      "respaldo-a",
+    ]);
+  });
+
+  it("prueba los respaldos en orden hasta que uno responde y no sigue después", async () => {
+    vi.useFakeTimers();
+    const fetchFalso = fetchConRespuestas(
+      () => errorHttp(503, "high demand"),
+      () => errorHttp(503, "high demand"),
+      () => errorHttp(503, "high demand"),
+      () => interaccion('{"r": "b"}'),
+      () => interaccion('{"r": "c"}'),
+    );
+    vi.stubGlobal("fetch", fetchFalso);
+    const promesa = llamarGemini(prompt);
+    await vi.runAllTimersAsync();
+    expect(await promesa).toEqual({ ok: true, texto: '{"r": "b"}' });
+    // Principal: petición + 1 reintento; respaldo-a sin reintentos; respaldo-b responde;
+    // respaldo-c no se llega a probar.
+    expect(modelosPedidos(fetchFalso)).toEqual([
+      "modelo-principal",
+      "modelo-principal",
+      "respaldo-a",
+      "respaldo-b",
+    ]);
+  });
+
+  it("con 404 o error de red pasa al siguiente sin esperar", async () => {
+    let i = 0;
+    const fetchFalso = vi.fn(async () => {
+      i++;
+      if (i === 1) return errorHttp(404);
+      if (i === 2) throw new TypeError("fetch failed");
+      return interaccion('{"r": 1}');
+    });
+    vi.stubGlobal("fetch", fetchFalso);
+    expect(await llamarGemini(prompt)).toEqual({ ok: true, texto: '{"r": 1}' });
+    expect(fetchFalso).toHaveBeenCalledTimes(3);
+  });
+
+  it("si todos fallan devuelve el motivo del último", async () => {
+    vi.useFakeTimers();
+    const fetchFalso = fetchConRespuestas(
+      () => errorHttp(503),
+      () => errorHttp(503),
+      () => errorHttp(500),
+      () => errorHttp(404),
+      () => errorHttp(429),
+    );
+    vi.stubGlobal("fetch", fetchFalso);
+    const promesa = llamarGemini(prompt);
+    await vi.runAllTimersAsync();
+    expect(await promesa).toEqual({ ok: false, motivo: "cuota" });
+    expect(modelosPedidos(fetchFalso)).toEqual([
+      "modelo-principal",
+      "modelo-principal",
+      "respaldo-a",
+      "respaldo-b",
+      "respaldo-c",
+    ]);
+  });
+
+  it("todos dan 503 → «error» con una sola espera corta en total", async () => {
+    vi.useFakeTimers();
+    const fetchFalso = fetchConRespuestas(() => errorHttp(503));
+    vi.stubGlobal("fetch", fetchFalso);
+    let resultado: unknown = null;
+    void llamarGemini(prompt).then((r) => (resultado = r));
+    await vi.advanceTimersByTimeAsync(ESPERAS_REINTENTO_MS[0]);
+    expect(resultado).toEqual({ ok: false, motivo: "error" });
+    expect(fetchFalso).toHaveBeenCalledTimes(5);
+  });
+
+  it.each([401, 403])("con %i en el principal no prueba ningún respaldo", async (status) => {
+    const fetchFalso = fetchConRespuestas(() => errorHttp(status), () => interaccion("{}"));
+    vi.stubGlobal("fetch", fetchFalso);
+    expect(await llamarGemini(prompt)).toEqual({ ok: false, motivo: "error" });
+    expect(fetchFalso).toHaveBeenCalledTimes(1);
+  });
+
+  it("tope de 30 s: si se agota el tiempo a mitad de la cadena para y devuelve «tiempo»", async () => {
+    vi.useFakeTimers();
+    // Cada petición tarda 12 s en dar 503: principal (0-12 s), espera de 1 s, reintento
+    // (13-25 s) y respaldo-a cortado a los 30 s; respaldo-b y respaldo-c no llegan a probarse.
+    const fetchFalso = fetchLento(12_000, () => errorHttp(503));
+    vi.stubGlobal("fetch", fetchFalso);
+    let resultado: unknown = null;
+    void llamarGemini(prompt).then((r) => (resultado = r));
+    await vi.advanceTimersByTimeAsync(TIEMPO_MAXIMO_MS - 1);
+    expect(resultado).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(resultado).toEqual({ ok: false, motivo: "tiempo" });
+    expect(modelosPedidos(fetchFalso)).toEqual(["modelo-principal", "modelo-principal", "respaldo-a"]);
+    // Nada sigue pendiente después de los 30 s.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchFalso).toHaveBeenCalledTimes(3);
+  });
+
+  it("esquema rechazado en el principal → todos los respaldos van sin esquema", async () => {
+    const conEsquema: PromptIA = {
+      ...prompt,
+      esquema: { type: "object", properties: { n: { type: "string" } }, required: ["n"] },
+    };
+    const fetchFalso = fetchConRespuestas(
+      () => errorHttp(400, "too many states for serving"),
+      () => errorHttp(400, "Bad request"),
+      () => errorHttp(404),
+      () => interaccion('{"n": "b"}'),
+    );
+    vi.stubGlobal("fetch", fetchFalso);
+    expect(await llamarGemini(conEsquema)).toEqual({ ok: true, texto: '{"n": "b"}' });
+    expect(modelosPedidos(fetchFalso)).toEqual([
+      "modelo-principal",
+      "modelo-principal",
+      "respaldo-a",
+      "respaldo-b",
+    ]);
+    for (const n of [1, 2, 3]) {
+      expect(cuerpoEnviado(fetchFalso, n).response_format).toEqual({
+        type: "text",
+        mime_type: "application/json",
+      });
+    }
+  });
+
+  it("varios respaldos cuentan como un solo uso del límite diario", async () => {
+    vi.useFakeTimers();
+    const fetchFalso = fetchConRespuestas(
+      () => errorHttp(503),
+      () => errorHttp(503),
+      () => errorHttp(503),
+      () => errorHttp(503),
+      () => interaccion('{"resumen": "Hola"}'),
+    );
+    vi.stubGlobal("fetch", fetchFalso);
+    const registrarUso = vi.fn(async () => true);
+    const promesa = pedirPropuestaIA(prompt, (json) => json, {
+      contarUsosHoy: async () => 0,
+      registrarUso,
+      iaConfigurada: () => true,
+      llamar: (p) => llamarGemini(p),
+    });
+    await vi.runAllTimersAsync();
+    expect(await promesa).toEqual({ ok: true, datos: { resumen: "Hola" } });
+    expect(fetchFalso).toHaveBeenCalledTimes(5);
+    expect(cuerpoEnviado(fetchFalso, 4).model).toBe("respaldo-c");
+    expect(registrarUso).toHaveBeenCalledTimes(1);
+  });
+
+  it("en desarrollo indica qué modelo falló y a cuál pasa, sin clave ni prompt", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    const aviso = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.stubGlobal(
+      "fetch",
+      fetchConRespuestas(
+        () => errorHttp(404, `Model not found (key ${CLAVE})`),
+        () => errorHttp(500, "Internal"),
+        () => interaccion("{}"),
+      ),
+    );
+    expect(await llamarGemini(prompt)).toEqual({ ok: true, texto: "{}" });
+    const registro = aviso.mock.calls.flat().map(String).join("\n");
+    expect(registro).toContain("Gemini (modelo-principal) falló: HTTP 404");
+    expect(registro).toContain("se prueba el respaldo respaldo-a");
+    expect(registro).toContain("Gemini (respaldo-a) falló: HTTP 500");
+    expect(registro).toContain("se prueba el respaldo respaldo-b");
+    expect(registro).not.toContain(CLAVE);
+    expect(registro).not.toContain(prompt.usuario);
+    expect(registro).not.toContain(prompt.sistema);
   });
 });
 

@@ -42,13 +42,17 @@ El historial real del equipo está en [`docs/REGISTRO.md`](./docs/REGISTRO.md).
 ### 2. Gemini
 1. Entra en **Google AI Studio** con tu cuenta de Google › **Get API key** › crea una clave.
 2. Copia el nombre exacto de un modelo **Flash** gratuito.
+3. Opcional: en `GEMINI_MODEL_RESPALDO` pon uno o varios modelos más, **separados por comas**
+   (por ejemplo `gemini-3.6-flash,gemini-3.1-flash-lite`). Si el principal falla o está
+   saturado se prueban en orden hasta que uno responda, todo dentro de los 30 s de la
+   petición y como un solo uso del límite diario.
 
 > En el plan gratuito, Google puede usar lo que envías para mejorar sus productos. Usa datos
 > inventados en la cuenta de prueba.
 
 ### 3. En local
 ```bash
-cp .env.example .env.local   # rellena las 4 variables
+cp .env.example .env.local   # rellena las variables (GEMINI_MODEL_RESPALDO es opcional)
 npm install
 npm run dev                  # http://localhost:3000
 npm run check                # lint + tipos + tests + build
@@ -56,6 +60,6 @@ npm run check                # lint + tipos + tests + build
 
 ### 4. Publicar
 1. Sube el repositorio a GitHub (comprueba que `.env.local` no aparece en `git status`).
-2. Vercel › **Add New › Project** › importa el repo › añade las 4 variables › **Deploy**.
+2. Vercel › **Add New › Project** › importa el repo › añade las variables de `.env.example` › **Deploy**.
 3. **Settings › Deployment Protection** › desactiva **Vercel Authentication**.
 4. Abre la dirección de **producción** en una ventana de incógnito.
