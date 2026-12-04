@@ -12,9 +12,14 @@ export const metadata: Metadata = { title: "Versiones del CV · CV a Medida" };
 type ElementoParaVersion = Omit<Elemento, "user_id" | "descripcion" | "enlace" | "actualizado_en">;
 type VersionListada = Pick<Version, "id" | "nombre" | "plantilla" | "elementos" | "creado_en">;
 
-export default async function PaginaVersiones() {
+type Parametros = Promise<Record<string, string | string[] | undefined>>;
+
+export default async function PaginaVersiones({ searchParams }: { searchParams: Parametros }) {
   const { supabase, user } = await obtenerSesion();
   if (!user) redirect("/login");
+
+  // Aviso tras borrar una versión (desde el listado o desde su vista).
+  const borrada = (await searchParams).aviso === "borrada";
 
   const [trayectoria, versiones] = await Promise.all([
     supabase
@@ -61,6 +66,11 @@ export default async function PaginaVersiones() {
       )}
 
       <h2>Tus versiones</h2>
+      {borrada && (
+        <p role="status" className="aviso aviso-ok">
+          Versión borrada.
+        </p>
+      )}
       {versiones.error ? (
         <p role="alert" className="aviso aviso-error">
           No hemos podido cargar tus versiones. Recarga la página en un momento.
@@ -81,6 +91,13 @@ export default async function PaginaVersiones() {
               <p className="elemento-acciones">
                 <Link href={`/versiones/${v.id}`}>
                   Ver el CV y descargar el PDF<span className="sr-only"> de «{v.nombre}»</span>
+                </Link>
+                <Link
+                  href={`/versiones/${v.id}/borrar`}
+                  className="peligro"
+                  aria-label={`Borrar «${v.nombre}»`}
+                >
+                  Borrar
                 </Link>
               </p>
             </li>

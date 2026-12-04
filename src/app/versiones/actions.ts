@@ -4,8 +4,13 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { obtenerSesion } from "@/lib/supabase/server";
 import type { Elemento, EstadoFormulario } from "@/lib/tipos";
-import { texto, validarOrden, validarVersion } from "@/lib/validation";
-import { contarElementos, ordenarIncluidos, ordenarSegun } from "@/lib/versiones";
+import { esUuid, texto, validarOrden, validarVersion } from "@/lib/validation";
+import {
+  contarElementos,
+  ordenarIncluidos,
+  ordenarSegun,
+  VERSION_NO_ENCONTRADA,
+} from "@/lib/versiones";
 
 type ElementoOrdenable = Pick<Elemento, "id" | "tipo" | "fecha_inicio" | "fecha_fin" | "creado_en">;
 
@@ -83,4 +88,34 @@ export async function crearVersion(
     mensaje: `Versión «${r.datos.nombre}» creada con ${contarElementos(ids.length)}.`,
     valores: { id: data.id },
   };
+}
+
+/**
+ * Borra una versión de la persona con sesión. Filtra por id y por el user_id de la sesión
+ * (nunca del formulario), además de la RLS. Si no se borra ninguna fila (no existe o es de
+ * otra cuenta), lo dice. Si va bien, vuelve al listado con el aviso de borrado.
+ */
+export async function borrarVersion(
+  _previo: EstadoFormulario,
+  formData: FormData,
+): Promise<EstadoFormulario> {
+  const id = formData.get("id");
+  if (!esUuid(id)) return { error: VERSION_NO_ENCONTRADA };
+
+  const { supabase, user } = await obtenerSesion();
+  if (!user) redirect("/login");
+
+  const { data, error } = await supabase
+    .from("versiones")
+    .delete()
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .select("id");
+  if (error) {
+    return { error: "No hemos podido borrar la versión. Inténtalo de nuevo en un momento." };
+  }
+  if (!data || data.length === 0) return { error: VERSION_NO_ENCONTRADA };
+
+  revalidatePath("/versiones");
+  redirect("/versiones?aviso=borrada");
 }
