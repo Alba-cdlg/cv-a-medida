@@ -247,6 +247,19 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
   *Acepta si:* las dos rutas exportan `maxDuration` válido para Hobby, hay tests de que el
   registro de fallos sale fuera de desarrollo sin la clave, y `npm run check` pasa.
 
+- [x] **P2. Tiempos de la IA.** (Detectado por la persona tras desplegar la P1, en Vercel
+  región París con la oferta de formadora: `[IA] Gemini (gemini-3.6-flash) falló: tiempo
+  agotado` y `Se muestra «no disponible»: … (tiempo)`. El principal consumió los 30 s y no
+  se probó ningún respaldo.)
+  - Tiempo máximo por modelo (por ejemplo, 15 s para el principal y lo que quede, repartido,
+    para los respaldos), para que un modelo lento no impida probar los siguientes.
+  - Presupuesto total de unos 50 s (por debajo de `maxDuration = 60`). Actualizar D10.
+  - Pedir a Gemini un nivel de razonamiento bajo con el parámetro actual de la API de
+    Interactions, sin romper los modelos de respaldo.
+  *Acepta si:* hay tests con la IA simulada en los que el principal lento agota su tope y el
+  respaldo responde dentro del presupuesto total, y el cuerpo de la petición lleva el nivel
+  de razonamiento bajo.
+
 ## Bloque D · Candidaturas (extra)
 
 - [ ] **D1. Registro de candidaturas.** Tabla `candidaturas`: empresa, puesto, enlace,

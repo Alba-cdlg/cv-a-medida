@@ -90,8 +90,15 @@ comprueba punto por punto. Una sola directriz incumplida = `RECHAZADO`.
 - La IA nunca guarda directamente: la persona ve la propuesta y pulsa "Guardar".
 - Hay **límite diario por persona** (constante en `src/lib/ia/limite.ts`, por defecto 10)
   guardado en la base de datos. Al superarlo, mensaje claro y sin llamar a Gemini.
-- Errores de cuota (429), tiempo agotado (máx. 30 s) o falta de clave → mensaje en español
+- Errores de cuota (429), tiempo agotado o falta de clave → mensaje en español
   ("La IA no está disponible ahora mismo, prueba más tarde"); la app sigue funcionando.
+- **Tiempos:** presupuesto total de 50 s por llamada (`TIEMPO_MAXIMO_MS`), reintentos y
+  respaldos incluidos, y un tope por modelo con `AbortController` (`topeDelModelo`): el
+  principal 15 s si hay respaldos; cada respaldo, lo que queda repartido entre los que
+  faltan, con un mínimo de 8 s (si no queda el mínimo, no se lanza). Agotar el tope de un
+  modelo pasa al siguiente y se registra como `tiempo agotado (tope N s)`.
+- Se pide razonamiento bajo (`generation_config.thinking_level: "low"`, junto al `seed`);
+  si un modelo responde 400 hablando de «thinking», se repite sin él dentro de su tope.
 - Lo que se envía a la IA no incluye teléfono ni dirección de la persona.
 - **Registro de fallos:** todo camino que acaba en «La IA no está disponible ahora mismo» o
   en una respuesta descartada deja al menos una línea en el log del servidor, en cualquier
@@ -101,4 +108,4 @@ comprueba punto por punto. Una sola directriz incumplida = `RECHAZADO`.
   (se tapa si aparece), el prompt, el contenido de la respuesta ni datos de la persona.
 - Las rutas cuyas Server Actions llaman a Gemini exportan en su `page.tsx` un
   `maxDuration` (en segundos) válido para el plan de Vercel (60 en Hobby) y mayor que el
-  tope interno de 30 s.
+  presupuesto interno de 50 s.
