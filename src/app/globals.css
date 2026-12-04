@@ -68,15 +68,95 @@ mark {
 
 /* Estructura */
 .cabecera {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--linea);
+}
+
+.cabecera-superior {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 1rem;
   flex-wrap: wrap;
-  max-width: 960px;
-  margin: 0 auto;
-  padding: 1rem 1.25rem;
-  border-bottom: 1px solid var(--linea);
+}
+
+/* Con sesión, la raya de abajo la dibuja la fila de pestañas. */
+.cabecera-con-pestanas {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+/*
+ * Pestañas de archivador (UI1). La activa tiene el mismo fondo que la página, sin borde
+ * inferior, es más alta, va en negrita y lleva una franja arriba; las demás quedan detrás,
+ * más oscuras. Si no caben (móvil), la fila se desplaza en horizontal dentro de su caja.
+ */
+.pestanas {
+  --pestana-fondo: #e6dcc7;
+  --pestana-fondo-hover: var(--papel-oscuro);
+  --pestana-texto: #4a4238;
+  --pestana-borde: #c9bca3;
+  margin-top: 0.75rem;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  /* La raya del archivador: va al fondo de la caja y la pestaña activa la tapa. */
+  background: linear-gradient(var(--pestana-borde), var(--pestana-borde)) bottom / 100% 1px
+    no-repeat;
+}
+
+.pestanas-lista {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.25rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: max-content;
+  min-width: 100%;
+}
+
+.pestanas-lista li {
+  display: flex;
+  flex: none;
+}
+
+.pestana {
+  display: block;
+  white-space: nowrap;
+  padding: 0.4rem 1rem;
+  background: var(--pestana-fondo);
+  color: var(--pestana-texto);
+  border: 1px solid var(--pestana-borde);
+  border-radius: 8px 8px 0 0;
+  text-decoration: none;
+  font-size: 0.95rem;
+}
+
+.pestana:hover {
+  background: var(--pestana-fondo-hover);
+  color: var(--tinta);
+  text-decoration: underline;
+}
+
+.pestana-activa,
+.pestana-activa:hover {
+  background: var(--papel);
+  color: var(--tinta);
+  font-weight: 700;
+  padding-top: 0.7rem;
+  border-top: 3px solid var(--acento);
+  border-bottom-color: transparent;
+  text-decoration: none;
+}
+
+/* El contorno va por dentro para que el desplazamiento de la fila no lo recorte. */
+.pestana:focus-visible {
+  outline-offset: -4px;
 }
 
 .logo {
