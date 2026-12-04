@@ -85,6 +85,13 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
   *Acepta si:* al imprimir no salen fecha, título ni URL con las opciones por defecto del
   navegador, el CV conserva márgenes razonables y las tres plantillas caben en una A4.
 
+- [ ] **B3. Borrar versiones.** (Pedido por la persona tras probar la C2.6b.) En `/versiones`
+  y en la vista de cada versión (`/versiones/[id]`), un botón «Borrar» con confirmación
+  previa, como el de los elementos. Solo se pueden borrar las versiones propias (RLS). Tras
+  borrar desde la vista, volver a `/versiones` con un aviso.
+  *Acepta si:* puedo borrar una versión desde el listado y desde su vista, siempre con
+  confirmación; una cuenta no puede borrar versiones de otra; hay tests de la acción.
+
 ## Bloque C · Inteligencia artificial
 
 - [x] **C1. Base de IA.** `src/lib/ia/` (env, cliente, límite diario con tabla `usos_ia`,
@@ -177,6 +184,21 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
     *Acepta si:* hay tests con la IA simulada para el criterio de selección y el orden de
     aptitudes, y el test del tope de 30 s.
 
+- [x] **C2.7. Coincidencias solo con lo que cuenta.** (Detectado por la persona al probar la
+  C2.6b con Gemini real y una oferta larga con «Ofrecemos» y cláusula de protección de datos.)
+  - La comprobación fija (`completarConLaOferta`) mira solo los **títulos** de los elementos,
+    no las etiquetas: entraron «Python para análisis de datos» y la aptitud «Python» por la
+    etiqueta «IA» frente a «herramientas de IA generativa».
+  - La IA y la comprobación fija ignoran los apartados de beneficios («Ofrecemos», «Qué
+    ofrecemos», «Beneficios») y la cláusula de protección de datos / RGPD: en una ejecución
+    entró «Formadora de competencias digitales», posiblemente por «Plan de formación».
+  - El resumen solo afirma hechos de la información de la persona: puede orientarse a la
+    oferta, pero no atribuirle sus funciones ni sus requisitos (dijo «me permite colaborar
+    eficazmente para entender y resolver incidencias», que es una función del puesto).
+  *Acepta si:* hay tests con la IA simulada en los que un elemento que solo coincide por
+  etiqueta no se añade y el texto de «Ofrecemos» o de RGPD no provoca coincidencias, y el
+  prompt incluye la regla del resumen.
+
 - [ ] **C3. Importar un CV.** En `/informacion/importar`: pego el texto de un CV → la IA
   propone perfil y elementos con tipo, fechas y etiquetas sugeridas → marco cuáles guardo.
   *Acepta si:* nada se guarda hasta que pulso "Guardar seleccionados".
@@ -187,6 +209,8 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
   fecha, estado (pendiente de enviar, enviada, entrevista, oferta, descartada), versión del
   CV usada (opcional) y notas. Página `/candidaturas` con alta, edición, borrado, filtro por
   estado y contador por estado.
+  Si se borra una versión (B3), la candidatura vinculada se queda sin versión, sin borrarse
+  (`on delete set null`).
   *Acepta si:* puedo vincular una candidatura a una versión y abrirla desde ahí.
 
 ## Bloque E · Entrega

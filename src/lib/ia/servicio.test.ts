@@ -358,3 +358,65 @@ describe("pedirPropuestaIA: selección y orden adaptados a la oferta (C2.6b)", (
     expect(valoresInicialesVersion(propuestaParaFormulario(r.datos)).orden).toEqual([REACT, A, INGLES]);
   });
 });
+
+describe("pedirPropuestaIA: coincidencias solo con lo que cuenta (C2.7)", () => {
+  const PYTHON = "44444444-4444-4444-8444-444444444444";
+  const PYTHON_APT = "55555555-5555-4555-8555-555555555555";
+  const FORMADORA = "66666666-6666-4666-8666-666666666666";
+  const FIGMA = "77777777-7777-4777-8777-777777777777";
+  const IA = "88888888-8888-4888-8888-888888888888";
+  const base = { entidad: null, fecha_inicio: null, fecha_fin: null, descripcion: null };
+  const datosPersona = datosPersonaParaIA(null, [
+    { ...base, id: A, tipo: "experiencia", titulo: "Diseñadora de producto", etiquetas: [] },
+    { ...base, id: PYTHON, tipo: "curso", titulo: "Python para análisis de datos", etiquetas: ["IA"] },
+    { ...base, id: PYTHON_APT, tipo: "aptitud", titulo: "Python", etiquetas: ["IA"] },
+    {
+      ...base,
+      id: FORMADORA,
+      tipo: "experiencia",
+      titulo: "Formadora de competencias digitales",
+      etiquetas: ["formación"],
+    },
+    { ...base, id: FIGMA, tipo: "curso", titulo: "Diseño de interfaces con Figma", etiquetas: [] },
+    { ...base, id: IA, tipo: "curso", titulo: "IA aplicada: agentes con Claude Code", etiquetas: ["IA"] },
+  ]);
+  const oferta = [
+    "Diseñador/a de producto",
+    "Requisitos:",
+    "- Prototipos en Figma.",
+    "- Uso de herramientas de IA generativa.",
+    "Qué ofrecemos",
+    "- Plan de formación en Competencias Digitales.",
+    "- Curso de Python para todo el equipo.",
+    "Información básica sobre protección de datos: Responsable del tratamiento: Grupo Ficticio, S. L.",
+  ].join("\n");
+  const pedir = (respuesta: unknown) =>
+    pedirPropuestaIA(
+      promptAdaptarOferta(datosPersona, oferta),
+      (json) => validarPropuestaVersion(json, { datosPersona, oferta }),
+      dependencias({ respuesta: { ok: true, texto: JSON.stringify(respuesta) } }),
+    );
+
+  it("no añade lo que solo coincide por etiqueta ni por «Ofrecemos» o la cláusula de datos", async () => {
+    const r = await pedir({
+      n: "Producto",
+      t: "Diseñadora de producto",
+      r: "Resumen.",
+      e: [{ id: A, m: "Diseño de producto, que pide la oferta." }],
+      k: ["Python", "Prototipos"],
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    // Entran Figma e IA (por su título); no Python (etiqueta «IA» y «Curso de Python» en
+    // «Ofrecemos») ni «Formadora de competencias digitales» («Plan de formación…»).
+    expect(r.datos.elementos).toEqual([A, FIGMA, IA]);
+    for (const id of [PYTHON, PYTHON_APT, FORMADORA]) expect(motivoDeElemento(r.datos.motivos, id)).toBeNull();
+    // Las palabras clave que solo salen en «Ofrecemos» tampoco cuentan.
+    expect(r.datos.palabrasQueFaltan).toEqual(["Prototipos"]);
+  });
+
+  it("límite: lo que la IA propone por su cuenta se respeta (la persona lo revisa antes de guardar)", async () => {
+    const r = await pedir({ n: "Producto", e: [{ id: PYTHON, m: "Python." }] });
+    expect(r.ok && r.datos.elementos).toEqual([PYTHON, FIGMA, IA]);
+  });
+});

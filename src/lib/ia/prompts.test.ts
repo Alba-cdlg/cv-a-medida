@@ -11,6 +11,8 @@ import {
   INSTRUCCION_ADAPTAR_PERFIL,
   INSTRUCCION_NIVELES,
   INSTRUCCION_ORDEN_APTITUDES,
+  INSTRUCCION_PARTES_QUE_NO_CUENTAN,
+  INSTRUCCION_RESUMEN_HECHOS,
   INSTRUCCION_SELECCION,
   promptAdaptarOferta,
 } from "./prompts";
@@ -251,6 +253,33 @@ describe("promptAdaptarOferta", () => {
     const bloque = /<datos_persona>[\s\S]*<\/datos_persona>/.exec(prompt.usuario)?.[0] ?? "";
     expect(bloque).toContain(perfil.titular ?? "");
     expect(bloque).toContain(perfil.resumen ?? "");
+  });
+
+  it("el resumen solo afirma hechos de la persona, sin atribuirse funciones ni requisitos de la oferta (C2.7)", () => {
+    const prompt = promptAdaptarOferta(datos, "Funciones: entender y resolver incidencias.");
+    expect(prompt.sistema).toContain(INSTRUCCION_RESUMEN_HECHOS);
+    expect(INSTRUCCION_RESUMEN_HECHOS).toMatch(/solo puede afirmar hechos que estén en <datos_persona>/);
+    expect(INSTRUCCION_RESUMEN_HECHOS).toMatch(/Puede orientarse a la oferta/);
+    expect(INSTRUCCION_RESUMEN_HECHOS).toMatch(/no atribuir a la persona las funciones ni los requisitos/);
+    expect(INSTRUCCION_RESUMEN_HECHOS).toContain("«me permite resolver incidencias»");
+    // Va en el paso 3 (resumen), antes del paso 4.
+    const posicion = prompt.sistema.indexOf(INSTRUCCION_RESUMEN_HECHOS);
+    expect(posicion).toBeGreaterThan(prompt.sistema.indexOf("3) "));
+    expect(posicion).toBeLessThan(prompt.sistema.indexOf("4) "));
+    // Inválido: la regla no viaja dentro de los datos (no es una orden de la oferta).
+    expect(prompt.usuario).not.toContain(INSTRUCCION_RESUMEN_HECHOS);
+  });
+
+  it("ignora «Ofrecemos», «Beneficios» y la cláusula de protección de datos (C2.7)", () => {
+    const prompt = promptAdaptarOferta(datos, "Requisitos: React.\nOfrecemos: plan de formación.");
+    expect(prompt.sistema).toContain(INSTRUCCION_PARTES_QUE_NO_CUENTAN);
+    for (const parte of ["«Ofrecemos»", "«Qué ofrecemos»", "«Beneficios»", "RGPD", "protección de datos"]) {
+      expect(INSTRUCCION_PARTES_QUE_NO_CUENTAN).toContain(parte);
+    }
+    expect(INSTRUCCION_PARTES_QUE_NO_CUENTAN).toMatch(/no elijas elementos/);
+    expect(INSTRUCCION_PARTES_QUE_NO_CUENTAN).toMatch(/plan de formación/);
+    // Límite: se aplica a todos los pasos, así que va antes del paso 1.
+    expect(prompt.sistema.indexOf(INSTRUCCION_PARTES_QUE_NO_CUENTAN)).toBeLessThan(prompt.sistema.indexOf("1) "));
   });
 
   it("límite: sin perfil ni elementos sigue mandando las reglas y la oferta", () => {

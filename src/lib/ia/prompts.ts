@@ -184,6 +184,32 @@ export const INSTRUCCION_ADAPTAR_PERFIL =
   "resultados, aunque la oferta los pida.";
 
 /**
+ * C2.7: partes de la oferta que no describen el puesto. Lo que la empresa ofrece (beneficios,
+ * formación interna, contrato) y la cláusula de protección de datos no son requisitos ni
+ * funciones: no sirven para elegir elementos ni palabras clave. La comprobación fija hace lo
+ * mismo (`quitarPartesQueNoCuentan` en `respuestas.ts`).
+ */
+export const INSTRUCCION_PARTES_QUE_NO_CUENTAN =
+  "Partes de la oferta que no cuentan: ignora los apartados de lo que ofrece la empresa " +
+  "(«Ofrecemos», «Qué ofrecemos», «Beneficios»: contrato, salario, horario, teletrabajo, " +
+  "seguro, plan de formación, etc.) y la cláusula de protección de datos o RGPD. No son " +
+  "requisitos ni funciones del puesto: no elijas elementos, no escribas motivos ni añadas " +
+  "palabras clave por algo que solo aparece en esas partes (por ejemplo, un «plan de " +
+  "formación» de la empresa no hace relevante una experiencia como formadora).";
+
+/**
+ * C2.7: el resumen afirma solo hechos de la persona. Puede orientarse a la oferta, pero no
+ * atribuirse sus funciones ni sus requisitos (antes dijo «me permite colaborar eficazmente
+ * para entender y resolver incidencias», que era una función del puesto).
+ */
+export const INSTRUCCION_RESUMEN_HECHOS =
+  "El resumen solo puede afirmar hechos que estén en <datos_persona>. Puede orientarse a la " +
+  "oferta (elegir qué destacar), pero no atribuir a la persona las funciones ni los requisitos " +
+  "de la oferta: no copies ni parafrasees frases de <oferta> como si fueran capacidades o " +
+  "logros de la persona. Por ejemplo, si la oferta dice «resolver incidencias» y en " +
+  "<datos_persona> no aparece, no escribas «me permite resolver incidencias».";
+
+/**
  * Nombres cortos de los campos de la respuesta de la C2 (C2.5): cuanto más corto y sencillo
  * es el esquema, menos estados necesita el modelo para seguirlo.
  * - `n`: nombre de la versión.
@@ -232,10 +258,12 @@ export function promptAdaptarOferta(
   return construirPrompt({
     tarea: [
       "Tarea: adaptar el CV de la persona a la oferta de empleo que aparece en <oferta>.",
+      INSTRUCCION_PARTES_QUE_NO_CUENTAN,
       `1) Propón un nombre corto para esta versión del CV (máximo ${LIMITES_VERSION.nombre} caracteres), por ejemplo el puesto de la oferta.`,
       `2) Escribe un titular profesional adaptado a la oferta (una línea, máximo ${LIMITES_VERSION.titular} caracteres), que presente a la persona para este puesto usando solo lo que aparece en <datos_persona>.`,
       `3) Escribe un resumen profesional adaptado a la oferta (máximo ${LIMITES_VERSION.resumen} caracteres), en primera persona y en español de España, usando solo lo que aparece en <datos_persona>. No digas que la persona tiene experiencia, títulos o tecnologías que no aparezcan ahí aunque la oferta los pida.`,
       `   ${INSTRUCCION_ADAPTAR_PERFIL}`,
+      `   ${INSTRUCCION_RESUMEN_HECHOS}`,
       "4) Elige los elementos de la trayectoria relevantes para la oferta, por su id, ordenados del más al menos relevante, y para cada uno indica el motivo. No incluyas ids que no estén en <datos_persona>.",
       `   ${INSTRUCCION_SELECCION}`,
       `   ${INSTRUCCION_ORDEN_APTITUDES}`,
