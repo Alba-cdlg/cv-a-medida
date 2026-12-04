@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   LIMITE_DIARIO_IA,
   contarUsosHoy,
@@ -42,6 +42,16 @@ function clienteFalso(opciones: {
   // Solo implementa la parte del cliente que usa limite.ts.
   const cliente = falso as unknown as ClienteUsos;
   return { cliente, llamadas };
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+/** Silencia y captura los console.error de la prueba. */
+function capturarErrores() {
+  return vi.spyOn(console, "error").mockImplementation(() => undefined);
 }
 
 describe("LIMITE_DIARIO_IA", () => {
@@ -108,5 +118,47 @@ describe("registrarUsoIA", () => {
 
   it("límite: fallo de red", async () => {
     expect(await registrarUsoIA(clienteFalso({ lanza: true }).cliente, USER)).toBe(false);
+  });
+});
+
+describe("registro de fallos de los usos en producción (P1)", () => {
+  it("fallo al contar usos: console.error con [IA] y el código, sin el id de la persona ni details", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const error = capturarErrores();
+    const { cliente } = clienteFalso({
+      conteo: {
+        count: null,
+        error: { code: "42P01", message: 'relation "usos_ia" does not exist', details: USER },
+      },
+    });
+    expect(await contarUsosHoy(cliente, USER)).toBeNull();
+    expect(error).toHaveBeenCalledTimes(1);
+    const linea = String(error.mock.calls[0][0]);
+    expect(linea).toMatch(/^\[IA\] No se han podido contar los usos de hoy: 42P01/);
+    expect(linea).not.toContain(USER);
+  });
+
+  it("fallo al apuntar el uso (rechazo y red) también queda registrado", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const error = capturarErrores();
+    const rechazo = clienteFalso({ insercion: { error: { code: "42501", message: "row-level security" } } });
+    expect(await registrarUsoIA(rechazo.cliente, USER)).toBe(false);
+    expect(await registrarUsoIA(clienteFalso({ lanza: true }).cliente, USER)).toBe(false);
+    const registro = error.mock.calls.flat().map(String);
+    expect(registro[0]).toBe("[IA] No se ha podido apuntar el uso: 42501 · row-level security");
+    expect(registro[1]).toBe("[IA] No se ha podido apuntar el uso: sin red");
+  });
+
+  it("límite: sin error pero sin conteo, o red caída al contar, también se registra; si va bien, nada", async () => {
+    const error = capturarErrores();
+    await contarUsosHoy(clienteFalso({ conteo: { count: 2, error: null } }).cliente, USER);
+    await registrarUsoIA(clienteFalso({}).cliente, USER);
+    expect(error).not.toHaveBeenCalled();
+    await contarUsosHoy(clienteFalso({ conteo: { count: null, error: null } }).cliente, USER);
+    await contarUsosHoy(clienteFalso({ lanza: true }).cliente, USER);
+    expect(error.mock.calls.flat().map(String)).toEqual([
+      "[IA] No se han podido contar los usos de hoy: sin conteo",
+      "[IA] No se han podido contar los usos de hoy: sin red",
+    ]);
   });
 });

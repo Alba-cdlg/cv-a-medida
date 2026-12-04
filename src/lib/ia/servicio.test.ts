@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResultadoLlamada } from "./cliente";
 import {
   MENSAJE_IA_NO_DISPONIBLE,
@@ -49,6 +49,11 @@ function dependencias(opciones: {
   } satisfies DependenciasIA;
   return deps;
 }
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
 
 describe("pedirPropuestaIA", () => {
   it("devuelve la propuesta validada y descarta ids inventados", async () => {
@@ -418,5 +423,47 @@ describe("pedirPropuestaIA: coincidencias solo con lo que cuenta (C2.7)", () => 
   it("límite: lo que la IA propone por su cuenta se respeta (la persona lo revisa antes de guardar)", async () => {
     const r = await pedir({ n: "Producto", e: [{ id: PYTHON, m: "Python." }] });
     expect(r.ok && r.datos.elementos).toEqual([PYTHON, FIGMA, IA]);
+  });
+});
+
+describe("pedirPropuestaIA: cada «no disponible» deja una línea en el log (P1)", () => {
+  /** Ejecuta en «producción» y devuelve el resultado y lo registrado con console.error. */
+  async function enProduccion(deps: DependenciasIA) {
+    vi.stubEnv("NODE_ENV", "production");
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const resultado = await pedirPropuestaIA(prompt, validar, deps);
+    return { resultado, registro: error.mock.calls.flat().map(String) };
+  }
+
+  it.each([
+    ["usos sin contar", { usos: null }, "no se han podido contar los usos de hoy"],
+    ["IA sin configurar", { configurada: false }, "la IA no está configurada"],
+    ["uso sin apuntar", { registra: false }, "no se ha podido apuntar el uso"],
+    ["Gemini falla", { respuesta: { ok: false, motivo: "tiempo" } }, "la llamada a Gemini ha fallado (tiempo)"],
+  ] as const)("%s → mensaje genérico y línea [IA] con el motivo", async (_caso, opciones, motivo) => {
+    const { resultado, registro } = await enProduccion(dependencias(opciones));
+    expect(resultado).toEqual({ ok: false, error: MENSAJE_IA_NO_DISPONIBLE });
+    expect(registro).toEqual([`[IA] Se muestra «no disponible»: ${motivo}`]);
+  });
+
+  it("respuesta 2xx no válida: registra solo el motivo, nunca el contenido", async () => {
+    const roto = await enProduccion(dependencias({ respuesta: { ok: true, texto: '{"resumen": "Ana Pérez' } }));
+    expect(roto.resultado).toEqual({ ok: false, error: MENSAJE_RESPUESTA_NO_VALIDA });
+    expect(roto.registro).toEqual(["[IA] Respuesta de Gemini descartada: no es JSON"]);
+
+    vi.restoreAllMocks();
+    const forma = await enProduccion(dependencias({ respuesta: { ok: true, texto: '{"titulo": "Ana Pérez"}' } }));
+    expect(forma.registro).toEqual(["[IA] Respuesta de Gemini descartada: no tiene la forma esperada"]);
+    expect(forma.registro.join("\n")).not.toContain("Ana");
+  });
+
+  it("límite: si todo va bien o se supera el límite diario no se registra ningún error", async () => {
+    const bien = await enProduccion(dependencias({ respuesta: { ok: true, texto: '{"resumen": "Hola"}' } }));
+    expect(bien.resultado.ok).toBe(true);
+    expect(bien.registro).toEqual([]);
+    vi.restoreAllMocks();
+    const limite = await enProduccion(dependencias({ usos: LIMITE_DIARIO_IA }));
+    expect(limite.resultado).toEqual({ ok: false, error: MENSAJE_LIMITE_SUPERADO });
+    expect(limite.registro).toEqual([]);
   });
 });

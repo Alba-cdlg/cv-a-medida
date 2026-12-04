@@ -92,6 +92,9 @@ beforeEach(() => {
   vi.stubEnv("GEMINI_MODEL", "modelo-principal");
   vi.stubEnv("GEMINI_MODEL_RESPALDO", "");
   vi.stubEnv("NODE_ENV", "test");
+  // El registro [IA] sale en cualquier entorno: se silencia (y se puede consultar) en las pruebas.
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
 
 afterEach(() => {
@@ -544,9 +547,10 @@ describe("llamarGemini: varios modelos de respaldo (C2.8)", () => {
     expect(registrarUso).toHaveBeenCalledTimes(1);
   });
 
-  it("en desarrollo indica qué modelo falló y a cuál pasa, sin clave ni prompt", async () => {
-    vi.stubEnv("NODE_ENV", "development");
+  it("indica qué modelo falló y a cuál pasa, sin clave ni prompt", async () => {
+    vi.stubEnv("NODE_ENV", "production");
     const aviso = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.stubGlobal(
       "fetch",
       fetchConRespuestas(
@@ -556,7 +560,7 @@ describe("llamarGemini: varios modelos de respaldo (C2.8)", () => {
       ),
     );
     expect(await llamarGemini(prompt)).toEqual({ ok: true, texto: "{}" });
-    const registro = aviso.mock.calls.flat().map(String).join("\n");
+    const registro = [...error.mock.calls, ...aviso.mock.calls].flat().map(String).join("\n");
     expect(registro).toContain("Gemini (modelo-principal) falló: HTTP 404");
     expect(registro).toContain("se prueba el respaldo respaldo-a");
     expect(registro).toContain("Gemini (respaldo-a) falló: HTTP 500");
@@ -726,8 +730,8 @@ describe("llamarGemini: esquema rechazado (C2.5)", () => {
     });
   });
 
-  it("en desarrollo avisa del reintento sin esquema, sin clave ni prompt", async () => {
-    vi.stubEnv("NODE_ENV", "development");
+  it("avisa del reintento sin esquema (también en producción), sin clave ni prompt", async () => {
+    vi.stubEnv("NODE_ENV", "production");
     const aviso = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     vi.stubGlobal(
       "fetch",
@@ -838,35 +842,126 @@ describe("llamarGemini: tope de 30 s", () => {
   });
 });
 
-describe("llamarGemini: registro de errores", () => {
-  it("en desarrollo muestra código, modelo y mensaje, nunca la clave ni el prompt", async () => {
-    vi.stubEnv("NODE_ENV", "development");
-    const aviso = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+describe("llamarGemini: registro de errores (P1: también fuera de desarrollo)", () => {
+  /** Lo registrado en la prueba: errores (console.error) y avisos (console.warn). */
+  function registros() {
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const aviso = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    return {
+      errores: () => error.mock.calls.flat().map(String),
+      avisos: () => aviso.mock.calls.flat().map(String),
+    };
+  }
+
+  it.each(["production", "test", "development"])(
+    "en %s registra con console.error el modelo, el código y el mensaje, nunca la clave ni el prompt",
+    async (entorno) => {
+      vi.stubEnv("NODE_ENV", entorno);
+      const r = registros();
+      vi.stubGlobal(
+        "fetch",
+        fetchConRespuestas(() => errorHttp(404, `Model not found (key ${CLAVE})`)),
+      );
+      expect(await llamarGemini(prompt)).toEqual({ ok: false, motivo: "error" });
+
+      expect(r.errores()).toEqual([
+        "[IA] Gemini (modelo-principal) falló: HTTP 404 · 404 · Model not found (key [clave oculta])",
+      ]);
+      const todo = [...r.errores(), ...r.avisos()].join("\n");
+      expect(todo).not.toContain(CLAVE);
+      expect(todo).not.toContain(prompt.usuario);
+      expect(todo).not.toContain(prompt.sistema);
+    },
+  );
+
+  it("en producción registra el tiempo agotado y el error de red (con su causa)", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("GEMINI_MODEL_RESPALDO", "respaldo-a");
+    vi.useFakeTimers();
+    const r = registros();
+    const red = new TypeError("fetch failed", { cause: new Error("getaddrinfo ENOTFOUND") });
+    let n = 0;
     vi.stubGlobal(
       "fetch",
-      fetchConRespuestas(() => errorHttp(404, `Model not found (key ${CLAVE})`)),
+      vi.fn((_url: string, init: RequestInit) => {
+        n++;
+        if (n === 1) return Promise.reject(red);
+        return new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () => reject(new DOMException("abort", "AbortError")));
+        });
+      }),
     );
-    expect(await llamarGemini(prompt)).toEqual({ ok: false, motivo: "error" });
-
-    expect(aviso).toHaveBeenCalledTimes(1);
-    const registro = [...aviso.mock.calls, ...error.mock.calls].flat().map(String).join("\n");
-    expect(registro).toContain("404");
-    expect(registro).toContain("modelo-principal");
-    expect(registro).toContain("Model not found");
-    expect(registro).not.toContain(CLAVE);
-    expect(registro).not.toContain(prompt.usuario);
-    expect(registro).not.toContain(prompt.sistema);
+    const promesa = llamarGemini(prompt);
+    await vi.runAllTimersAsync();
+    expect(await promesa).toEqual({ ok: false, motivo: "tiempo" });
+    expect(r.errores()).toEqual([
+      "[IA] Gemini (modelo-principal) falló: error de red · fetch failed (getaddrinfo ENOTFOUND)",
+      "[IA] Gemini (respaldo-a) falló: tiempo agotado",
+    ]);
+    expect(r.avisos()).toEqual([
+      "[IA] Gemini (modelo-principal) no respondió: se prueba el respaldo respaldo-a",
+    ]);
   });
 
-  it.each(["production", "test"])("en %s no registra nada", async (entorno) => {
-    vi.stubEnv("NODE_ENV", entorno);
-    const aviso = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    vi.stubGlobal("fetch", fetchConRespuestas(() => errorHttp(500, "Internal")));
+  it("en producción registra una respuesta 2xx sin texto (solo el estado, no el contenido)", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const r = registros();
+    vi.stubGlobal("fetch", fetchConRespuestas(() => interaccion("Ana Pérez", "failed")));
     expect(await llamarGemini(prompt)).toEqual({ ok: false, motivo: "error" });
-    expect(aviso).not.toHaveBeenCalled();
-    expect(error).not.toHaveBeenCalled();
+    expect(r.errores()).toEqual([
+      "[IA] Gemini (modelo-principal) falló: HTTP 200 · respuesta sin texto (status failed)",
+    ]);
+  });
+
+  it.each([
+    ["GEMINI_API_KEY", { GEMINI_API_KEY: "", GEMINI_MODEL: "modelo-principal" }],
+    ["GEMINI_MODEL", { GEMINI_API_KEY: CLAVE, GEMINI_MODEL: "  " }],
+    ["GEMINI_API_KEY y GEMINI_MODEL", { GEMINI_API_KEY: "", GEMINI_MODEL: "" }],
+  ] as const)("falta de %s: lo registra por su nombre y sin valores", async (faltan, variables) => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("GEMINI_API_KEY", variables.GEMINI_API_KEY);
+    vi.stubEnv("GEMINI_MODEL", variables.GEMINI_MODEL);
+    const r = registros();
+    const fetchFalso = fetchConRespuestas(() => interaccion("{}"));
+    vi.stubGlobal("fetch", fetchFalso);
+
+    expect(await llamarGemini(prompt)).toEqual({ ok: false, motivo: "sin_clave" });
+    expect(dependenciasIA({} as ClienteUsos, "u").iaConfigurada()).toBe(false);
+    expect(fetchFalso).not.toHaveBeenCalled();
+    const linea = `[IA] IA sin configurar: falta ${faltan}`;
+    expect(r.errores()).toEqual([linea, linea]);
+    expect(r.errores().join("\n")).not.toContain(CLAVE);
+    expect(r.errores().join("\n")).not.toContain("modelo-principal");
+  });
+
+  it("límite: si todo va bien no registra nada", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const r = registros();
+    vi.stubGlobal("fetch", fetchConRespuestas(() => interaccion("{}")));
+    expect(await llamarGemini(prompt)).toEqual({ ok: true, texto: "{}" });
+    expect(dependenciasIA({} as ClienteUsos, "u").iaConfigurada()).toBe(true);
+    expect(r.errores()).toEqual([]);
+    expect(r.avisos()).toEqual([]);
+  });
+
+  it("fallo al contar usos con las dependencias reales: queda registrado y no se llama a Gemini", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const r = registros();
+    const fetchFalso = fetchConRespuestas(() => interaccion("{}"));
+    vi.stubGlobal("fetch", fetchFalso);
+    const supabase = {
+      from: () => {
+        throw new Error("sin conexión");
+      },
+    } as unknown as ClienteUsos;
+
+    const resultado = await pedirPropuestaIA(prompt, () => ({}), dependenciasIA(supabase, "u"));
+    expect(resultado).toEqual({ ok: false, error: MENSAJE_IA_NO_DISPONIBLE });
+    expect(fetchFalso).not.toHaveBeenCalled();
+    expect(r.errores()).toEqual([
+      "[IA] No se han podido contar los usos de hoy: sin conexión",
+      "[IA] Se muestra «no disponible»: no se han podido contar los usos de hoy",
+    ]);
   });
 });
 

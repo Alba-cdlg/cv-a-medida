@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { iaEnv, leerModelosRespaldo, normalizarModelo } from "./env";
+import { iaEnv, leerModelosRespaldo, limpiarValor, normalizarModelo, variablesIAQueFaltan } from "./env";
 
 beforeEach(() => {
   vi.stubEnv("GEMINI_MODEL_RESPALDO", undefined);
@@ -122,5 +122,67 @@ describe("leerModelosRespaldo", () => {
     expect(leerModelosRespaldo(" , ,, ", "principal")).toEqual([]);
     expect(leerModelosRespaldo("principal", "principal")).toEqual([]);
     expect(leerModelosRespaldo("models/", "principal")).toEqual([]);
+  });
+});
+
+describe("limpiarValor", () => {
+  it("quita espacios, saltos de línea y comillas que envuelven el valor entero", () => {
+    expect(limpiarValor("  abc\n")).toBe("abc");
+    expect(limpiarValor('"abc"')).toBe("abc");
+    expect(limpiarValor("'abc'")).toBe("abc");
+    expect(limpiarValor(' " abc " ')).toBe("abc");
+  });
+
+  it("no toca comillas que no envuelven el valor entero o no casan", () => {
+    expect(limpiarValor('"abc')).toBe('"abc');
+    expect(limpiarValor("\"abc'")).toBe("\"abc'");
+    expect(limpiarValor('a"b"c')).toBe('a"b"c');
+  });
+
+  it("límite: undefined, vacío o solo comillas → cadena vacía", () => {
+    expect(limpiarValor(undefined)).toBe("");
+    expect(limpiarValor("")).toBe("");
+    expect(limpiarValor('""')).toBe("");
+    expect(limpiarValor("' '")).toBe("");
+  });
+});
+
+describe("iaEnv con valores pegados entre comillas (P1)", () => {
+  it("quita las comillas de la clave, el modelo y la lista de respaldo", () => {
+    vi.stubEnv("GEMINI_API_KEY", '"clave"');
+    vi.stubEnv("GEMINI_MODEL", "'models/principal' ");
+    vi.stubEnv("GEMINI_MODEL_RESPALDO", '"r1, r2"');
+    expect(iaEnv()).toEqual({ clave: "clave", modelo: "principal", modelosRespaldo: ["r1", "r2"] });
+  });
+
+  it("límite: se lee en cada llamada, no se queda con el valor anterior", () => {
+    vi.stubEnv("GEMINI_API_KEY", "clave");
+    vi.stubEnv("GEMINI_MODEL", "uno");
+    expect(iaEnv()?.modelo).toBe("uno");
+    vi.stubEnv("GEMINI_MODEL", "dos");
+    expect(iaEnv()?.modelo).toBe("dos");
+  });
+});
+
+describe("variablesIAQueFaltan", () => {
+  it("con las dos puestas no falta ninguna", () => {
+    vi.stubEnv("GEMINI_API_KEY", "clave-secreta");
+    vi.stubEnv("GEMINI_MODEL", "modelo");
+    expect(variablesIAQueFaltan()).toEqual([]);
+  });
+
+  it("indica solo los nombres de las que faltan, nunca los valores", () => {
+    vi.stubEnv("GEMINI_API_KEY", "clave-secreta");
+    vi.stubEnv("GEMINI_MODEL", undefined);
+    expect(variablesIAQueFaltan()).toEqual(["GEMINI_MODEL"]);
+    vi.stubEnv("GEMINI_API_KEY", undefined);
+    vi.stubEnv("GEMINI_MODEL", "modelo");
+    expect(variablesIAQueFaltan()).toEqual(["GEMINI_API_KEY"]);
+  });
+
+  it("límite: solo espacios, comillas vacías o solo models/ cuentan como que falta", () => {
+    vi.stubEnv("GEMINI_API_KEY", '  ""  ');
+    vi.stubEnv("GEMINI_MODEL", "models/");
+    expect(variablesIAQueFaltan()).toEqual(["GEMINI_API_KEY", "GEMINI_MODEL"]);
   });
 });
