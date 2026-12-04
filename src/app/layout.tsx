@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { cerrarSesion } from "@/app/login/actions";
+import { Pestanas } from "@/components/Pestanas";
 import { obtenerSesion } from "@/lib/supabase/server";
 import "./globals.css";
 
@@ -16,30 +17,28 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="es">
       <body>
-        <header className="cabecera">
-          <Link href={user ? "/panel" : "/"} className="logo">
-            CV a Medida<span aria-hidden="true">.</span>
-          </Link>
-          <nav aria-label="Principal">
+        <header className={user ? "cabecera cabecera-con-pestanas" : "cabecera"}>
+          <div className="cabecera-superior">
+            <Link href={user ? "/panel" : "/"} className="logo">
+              CV a Medida<span aria-hidden="true">.</span>
+            </Link>
             {user ? (
               <form action={cerrarSesion} className="nav">
-                {/* Cada tarea del PLAN añade aquí el enlace a su sección cuando exista. */}
-                <Link href="/panel">Panel</Link>
-                <Link href="/informacion">Mi información</Link>
-                <Link href="/versiones">Versiones</Link>
                 <button type="submit" className="boton-texto">
                   Salir
                 </button>
               </form>
             ) : (
-              <div className="nav">
+              <nav aria-label="Principal" className="nav">
                 <Link href="/login">Entrar</Link>
                 <Link href="/registro" className="boton boton-pequeno">
                   Crear cuenta
                 </Link>
-              </div>
+              </nav>
             )}
-          </nav>
+          </div>
+          {/* Las secciones del menú se definen en `SECCIONES` (src/lib/navegacion.ts). */}
+          {user && <Pestanas />}
         </header>
         <main className="contenido">{children}</main>
         <footer className="pie">

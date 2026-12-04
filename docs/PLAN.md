@@ -92,6 +92,21 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
   *Acepta si:* puedo borrar una versión desde el listado y desde su vista, siempre con
   confirmación; una cuenta no puede borrar versiones de otra; hay tests de la acción.
 
+## Interfaz
+
+- [x] **UI1. Menú como pestañas de archivador.** (Pedido por la persona tras probar la C2.8.)
+  La navegación de arriba (Panel, Mi información, Versiones y, cuando exista, Candidaturas)
+  pasa a ser una fila de pestañas de archivador. La pestaña de la sección actual queda unida
+  a la página, como en una carpeta de verdad: mismo fondo que el contenido, sin borde
+  inferior y ligeramente más alta. Las demás quedan detrás, con un tono algo más oscuro.
+  La sección activa se marca también en sus subpáginas (por ejemplo, `/versiones/nueva-con-ia`
+  marca «Versiones») y lleva `aria-current="page"`. «Salir» no es una pestaña: queda como
+  enlace aparte.
+  *Acepta si:* la pestaña activa es la correcta en cada sección y sus subpáginas, con
+  `aria-current="page"`; a 375 px se ve bien (si no caben, las pestañas se desplazan en
+  horizontal); cumple las DIRECTRICES de accesibilidad y contraste (D7, D8); al imprimir el
+  CV no salen las pestañas; hay tests de qué pestaña queda activa según la ruta.
+
 ## Bloque C · Inteligencia artificial
 
 - [x] **C1. Base de IA.** `src/lib/ia/` (env, cliente, límite diario con tabla `usos_ia`,
@@ -224,6 +239,17 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
   Si se borra una versión (B3), la candidatura vinculada se queda sin versión, sin borrarse
   (`on delete set null`).
   *Acepta si:* puedo vincular una candidatura a una versión y abrirla desde ahí.
+
+## Identidad visual
+
+- [ ] **UI2. Identidad visual.** (Pedido por la persona.) Que la app no parezca una
+  plantilla genérica, con la idea de «cuaderno de búsqueda de empleo»: el subrayado de
+  rotulador amarillo de la portada en los títulos, tarjetas como fichas de papel con borde
+  fino (sin degradados ni sombras difusas) y un panel con contadores reales (elementos,
+  versiones y candidaturas).
+  *Acepta si:* mantiene las pestañas de la UI1, cumple las DIRECTRICES de accesibilidad y
+  contraste, los contadores del panel muestran datos reales de la cuenta y la impresión del
+  CV no cambia.
 
 ## Bloque E · Entrega
 
