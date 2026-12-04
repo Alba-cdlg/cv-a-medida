@@ -6,6 +6,11 @@ import { obtenerSesion } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Importar desde un CV · CV a Medida" };
 
+// Duración máxima (en segundos) de esta ruta en Vercel, también para sus Server Actions, que
+// llaman a Gemini. 60 s vale en el plan Hobby (con y sin Fluid compute) y deja margen sobre
+// el tope interno de 30 s de `TIEMPO_MAXIMO_MS` (más la lectura de Supabase).
+export const maxDuration = 60;
+
 export default async function PaginaImportar() {
   const { user } = await obtenerSesion();
   if (!user) redirect("/login");

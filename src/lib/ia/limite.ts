@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { describirErrorBd, registrarErrorIA } from "./registro";
 
 // Límite diario de usos de la IA por persona, contado en la tabla `usos_ia`.
 //
@@ -35,9 +36,15 @@ export async function contarUsosHoy(
       .select("id", { count: "exact", head: true })
       .eq("user_id", userId)
       .gte("creado_en", inicioDelDiaUtc(ahora).toISOString());
-    if (error || count === null) return null;
+    if (error || count === null) {
+      registrarErrorIA(
+        `No se han podido contar los usos de hoy: ${error ? describirErrorBd(error) : "sin conteo"}`,
+      );
+      return null;
+    }
     return count;
-  } catch {
+  } catch (error) {
+    registrarErrorIA(`No se han podido contar los usos de hoy: ${describirErrorBd(error)}`);
     return null;
   }
 }
@@ -46,8 +53,13 @@ export async function contarUsosHoy(
 export async function registrarUsoIA(cliente: ClienteUsos, userId: string): Promise<boolean> {
   try {
     const { error } = await cliente.from("usos_ia").insert({ user_id: userId });
-    return !error;
-  } catch {
+    if (error) {
+      registrarErrorIA(`No se ha podido apuntar el uso: ${describirErrorBd(error)}`);
+      return false;
+    }
+    return true;
+  } catch (error) {
+    registrarErrorIA(`No se ha podido apuntar el uso: ${describirErrorBd(error)}`);
     return false;
   }
 }

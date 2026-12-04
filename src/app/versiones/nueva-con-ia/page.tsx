@@ -9,6 +9,11 @@ import { gruposParaElegir } from "@/lib/versiones";
 
 export const metadata: Metadata = { title: "Adaptar a una oferta · CV a Medida" };
 
+// Duración máxima (en segundos) de esta ruta en Vercel, también para sus Server Actions, que
+// llaman a Gemini. 60 s vale en el plan Hobby (con y sin Fluid compute) y deja margen sobre
+// el tope interno de 30 s de `TIEMPO_MAXIMO_MS` (más la lectura de Supabase).
+export const maxDuration = 60;
+
 type ElementoParaVersion = Pick<
   Elemento,
   "id" | "tipo" | "titulo" | "entidad" | "fecha_inicio" | "fecha_fin" | "etiquetas" | "creado_en"

@@ -11,9 +11,19 @@ export type ConfigIA = {
   modelosRespaldo: readonly string[];
 };
 
-/** Quita espacios y el prefijo `models/` (la API de Interactions usa el id sin él). */
-export function normalizarModelo(valor: string | undefined): string {
+/**
+ * Limpia un valor pegado en el panel de Vercel o en `.env.local`: quita espacios y saltos de
+ * línea de los extremos y, si va entero entre comillas (dobles o simples), las comillas.
+ */
+export function limpiarValor(valor: string | undefined): string {
   const limpio = valor?.trim() ?? "";
+  const comillas = /^(["'])([\s\S]*)\1$/.exec(limpio);
+  return comillas ? comillas[2].trim() : limpio;
+}
+
+/** Quita espacios, comillas y el prefijo `models/` (la API de Interactions usa el id sin él). */
+export function normalizarModelo(valor: string | undefined): string {
+  const limpio = limpiarValor(valor);
   return limpio.startsWith("models/") ? limpio.slice("models/".length).trim() : limpio;
 }
 
@@ -24,7 +34,7 @@ export function normalizarModelo(valor: string | undefined): string {
  */
 export function leerModelosRespaldo(valor: string | undefined, principal: string): string[] {
   const modelos: string[] = [];
-  for (const trozo of (valor ?? "").split(",")) {
+  for (const trozo of limpiarValor(valor).split(",")) {
     const modelo = normalizarModelo(trozo);
     if (modelo === "" || modelo === principal || modelos.includes(modelo)) continue;
     modelos.push(modelo);
@@ -38,7 +48,8 @@ export function leerModelosRespaldo(valor: string | undefined, principal: string
  * "La IA no está disponible ahora mismo, prueba más tarde".
  */
 export function iaEnv(): ConfigIA | null {
-  const clave = process.env.GEMINI_API_KEY?.trim() ?? "";
+  // Se lee en cada llamada (en tiempo de petición), nunca al cargar el módulo.
+  const clave = limpiarValor(process.env.GEMINI_API_KEY);
   const modelo = normalizarModelo(process.env.GEMINI_MODEL);
   if (clave === "" || modelo === "") return null;
   return {
@@ -46,4 +57,15 @@ export function iaEnv(): ConfigIA | null {
     modelo,
     modelosRespaldo: leerModelosRespaldo(process.env.GEMINI_MODEL_RESPALDO, modelo),
   };
+}
+
+/**
+ * Nombres de las variables obligatorias de la IA que faltan o están vacías (para el log).
+ * Nunca devuelve sus valores.
+ */
+export function variablesIAQueFaltan(): string[] {
+  const faltan: string[] = [];
+  if (limpiarValor(process.env.GEMINI_API_KEY) === "") faltan.push("GEMINI_API_KEY");
+  if (normalizarModelo(process.env.GEMINI_MODEL) === "") faltan.push("GEMINI_MODEL");
+  return faltan;
 }

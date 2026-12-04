@@ -50,6 +50,10 @@ comprueba punto por punto. Una sola directriz incumplida = `RECHAZADO`.
 - Sin `console.log` en `src/`.
   Comprobación: `grep -rnE "console\.log|: any\b|as any\b|@ts-ignore|@ts-expect-error|eslint-disable" src`
   no debe devolver nada.
+- Excepción expresa: en `src/lib/ia/` se permiten `console.error` y `console.warn` con el
+  prefijo `[IA]` para registrar en los logs del servidor (también en producción) los fallos
+  de la IA, siempre sin la clave, sin el prompt y sin datos de la persona (ver D10).
+  Ningún otro `console.*` fuera de `src/lib/ia/`.
 - Sin dependencias sin usar en `package.json`.
 - `"use client"` solo en componentes con estado, efectos o eventos.
 
@@ -89,3 +93,12 @@ comprueba punto por punto. Una sola directriz incumplida = `RECHAZADO`.
 - Errores de cuota (429), tiempo agotado (máx. 30 s) o falta de clave → mensaje en español
   ("La IA no está disponible ahora mismo, prueba más tarde"); la app sigue funcionando.
 - Lo que se envía a la IA no incluye teléfono ni dirección de la persona.
+- **Registro de fallos:** todo camino que acaba en «La IA no está disponible ahora mismo» o
+  en una respuesta descartada deja al menos una línea en el log del servidor, en cualquier
+  entorno (no solo en desarrollo), con `console.error` (o `console.warn` para avisos que no
+  impiden seguir) y el prefijo `[IA]`: modelo, código HTTP (o «tiempo agotado»/«error de
+  red») y un mensaje recortado; la falta de variables, solo por su nombre. Nunca la clave
+  (se tapa si aparece), el prompt, el contenido de la respuesta ni datos de la persona.
+- Las rutas cuyas Server Actions llaman a Gemini exportan en su `page.tsx` un
+  `maxDuration` (en segundos) válido para el plan de Vercel (60 en Hobby) y mayor que el
+  tope interno de 30 s.

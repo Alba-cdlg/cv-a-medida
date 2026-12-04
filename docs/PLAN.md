@@ -230,6 +230,23 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
   propone perfil y elementos con tipo, fechas y etiquetas sugeridas → marco cuáles guardo.
   *Acepta si:* nada se guarda hasta que pulso "Guardar seleccionados".
 
+## Producción
+
+- [x] **P1. IA en producción.** (Detectado por la persona tras publicar en Vercel con las
+  5 variables: «Adaptar a una oferta con IA» muestra siempre «La IA no está disponible ahora
+  mismo», aunque los cuatro modelos responden HTTP 200 con curl; en local tardan 10–25 s y
+  los Runtime Logs no muestran nada porque los avisos solo salen en desarrollo.)
+  - Fijar la duración máxima de las funciones que llaman a Gemini (`export const
+    maxDuration = 60` en `/versiones/nueva-con-ia` y `/informacion/importar`), compatible
+    con el plan Hobby y por encima del tope interno de 30 s.
+  - Registrar también en producción, con `console.error`, los fallos de la IA (modelo,
+    código HTTP y mensaje; nunca la clave ni el prompt), incluida la falta de variables y
+    el fallo al contar o registrar usos. Ajustar `DIRECTRICES.md` para permitirlo.
+  - Revisar otras diferencias entre local y producción (lectura de variables, región,
+    tiempo de espera).
+  *Acepta si:* las dos rutas exportan `maxDuration` válido para Hobby, hay tests de que el
+  registro de fallos sale fuera de desarrollo sin la clave, y `npm run check` pasa.
+
 ## Bloque D · Candidaturas (extra)
 
 - [ ] **D1. Registro de candidaturas.** Tabla `candidaturas`: empresa, puesto, enlace,

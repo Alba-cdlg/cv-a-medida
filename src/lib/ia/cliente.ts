@@ -1,9 +1,10 @@
 // Único sitio que llama a Gemini (API REST de Interactions con fetch, sin SDK). Solo servidor.
 import "server-only";
 
-import { iaEnv } from "./env";
+import { iaEnv, variablesIAQueFaltan } from "./env";
 import { contarUsosHoy, registrarUsoIA, type ClienteUsos } from "./limite";
 import type { PromptIA } from "./prompts";
+import { registrarAvisoIA, registrarErrorIA, textoSeguro } from "./registro";
 import type { DependenciasIA } from "./servicio";
 
 /** Tiempo máximo total de una llamada (reintentos y modelos de respaldo incluidos). */
@@ -80,25 +81,30 @@ function esperar(ms: number): Promise<void> {
 }
 
 /**
- * Solo en desarrollo: muestra en la terminal del servidor el código, el modelo y el mensaje
- * del error. Nunca la clave (se tapa si apareciera) ni el contenido del prompt.
+ * Registra (en cualquier entorno, con `console.error`) el modelo, el código y el mensaje del
+ * error. Nunca la clave (se tapa si apareciera) ni el contenido del prompt.
  */
 function registrarFallo(modelo: string, codigo: string, mensaje: string, clave: string): void {
-  if (process.env.NODE_ENV !== "development") return;
-  const seguro = mensaje.split(clave).join("[clave oculta]").slice(0, 300);
-  console.warn(`[IA] Gemini (${modelo}) falló: ${codigo}${seguro ? ` · ${seguro}` : ""}`);
+  const seguro = textoSeguro(mensaje, [clave]);
+  registrarErrorIA(`Gemini (${modelo}) falló: ${codigo}${seguro ? ` · ${seguro}` : ""}`);
 }
 
-/** Solo en desarrollo: avisa de que se pasa al siguiente modelo de la cadena. */
+/** Avisa (en cualquier entorno) de que se pasa al siguiente modelo de la cadena. */
 function registrarCambioDeModelo(anterior: string, siguiente: string): void {
-  if (process.env.NODE_ENV !== "development") return;
-  console.warn(`[IA] Gemini (${anterior}) no respondió: se prueba el respaldo ${siguiente}`);
+  registrarAvisoIA(`Gemini (${anterior}) no respondió: se prueba el respaldo ${siguiente}`);
 }
 
-/** Solo en desarrollo: avisa de que se repite la petición sin esquema (sin clave ni prompt). */
+/** Avisa (en cualquier entorno) de que se repite la petición sin esquema (sin clave ni prompt). */
 function registrarReintentoSinEsquema(modelo: string): void {
-  if (process.env.NODE_ENV !== "development") return;
-  console.warn(`[IA] Gemini (${modelo}) rechazó el esquema (HTTP 400): se reintenta sin esquema`);
+  registrarAvisoIA(`Gemini (${modelo}) rechazó el esquema (HTTP 400): se reintenta sin esquema`);
+}
+
+/** Registra qué variables obligatorias faltan (solo sus nombres, nunca sus valores). */
+function registrarFaltaDeVariables(): void {
+  const faltan = variablesIAQueFaltan();
+  registrarErrorIA(
+    `IA sin configurar: falta ${faltan.length > 0 ? faltan.join(" y ") : "GEMINI_API_KEY o GEMINI_MODEL"}`,
+  );
 }
 
 /** Lee de forma defensiva el mensaje del cuerpo de error (sin depender de su forma). */
@@ -142,6 +148,16 @@ function textoDeInteraccion(json: unknown): string | null {
   return null;
 }
 
+/**
+ * Mensaje de un error de red para el log: el de `fetch` («fetch failed») y, si lo trae, el de
+ * su causa (por ejemplo, `ENOTFOUND` o `ECONNRESET`), que es lo que de verdad explica el fallo.
+ */
+function mensajeDeRed(error: unknown): string {
+  if (!(error instanceof Error)) return "";
+  const causa = error.cause instanceof Error ? error.cause.message : "";
+  return causa && causa !== error.message ? `${error.message} (${causa})` : error.message;
+}
+
 /** Una petición a Interactions (cuerpo incluido) con el tiempo que queda como tope. */
 async function hacerPeticion(
   modelo: string,
@@ -179,7 +195,7 @@ async function hacerPeticion(
     return { tipo: "respuesta", codigo: respuesta.status, json: leerJson(cuerpo) };
   } catch (error) {
     if (agotado) return { tipo: "tiempo" };
-    return { tipo: "red", mensaje: error instanceof Error ? error.message : "" };
+    return { tipo: "red", mensaje: mensajeDeRed(error) };
   } finally {
     clearTimeout(temporizador);
   }
@@ -195,7 +211,10 @@ async function probarModelo(
 ): Promise<ResultadoModelo> {
   for (let intento = 0; ; intento++) {
     const tope = restanteMs();
-    if (tope <= 0) return fallo("tiempo", false);
+    if (tope <= 0) {
+      registrarFallo(modelo, "tiempo agotado", "sin tiempo para otra petición", clave);
+      return fallo("tiempo", false);
+    }
 
     const resultado = await hacerPeticion(modelo, prompt, clave, tope);
     if (resultado.tipo === "tiempo") {
@@ -291,8 +310,12 @@ export async function llamarGemini(
   prompt: PromptIA,
   tiempoMaximoMs: number = TIEMPO_MAXIMO_MS,
 ): Promise<ResultadoLlamada> {
+  // Se lee en cada petición (nunca se congela en el build).
   const config = iaEnv();
-  if (!config) return { ok: false, motivo: "sin_clave" };
+  if (!config) {
+    registrarFaltaDeVariables();
+    return { ok: false, motivo: "sin_clave" };
+  }
 
   const inicio = Date.now();
   const restanteMs = () => tiempoMaximoMs - (Date.now() - inicio);
@@ -315,7 +338,10 @@ export async function llamarGemini(
       reintentosPorModelo(indice, modelos.length),
     );
   }
-  if (resultado === null) return { ok: false, motivo: "error" };
+  if (resultado === null) {
+    registrarErrorIA("Gemini: no hay ningún modelo que probar");
+    return { ok: false, motivo: "error" };
+  }
   return resultado.ok ? resultado : { ok: false, motivo: resultado.motivo };
 }
 
@@ -328,7 +354,11 @@ export function dependenciasIA(supabase: ClienteUsos, userId: string): Dependenc
   return {
     contarUsosHoy: () => contarUsosHoy(supabase, userId),
     registrarUso: () => registrarUsoIA(supabase, userId),
-    iaConfigurada: () => iaEnv() !== null,
+    iaConfigurada: () => {
+      if (iaEnv() !== null) return true;
+      registrarFaltaDeVariables();
+      return false;
+    },
     llamar: (prompt) => llamarGemini(prompt),
   };
 }

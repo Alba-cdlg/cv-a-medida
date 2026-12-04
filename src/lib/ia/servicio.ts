@@ -11,7 +11,8 @@ import {
 } from "./errores";
 import { limiteSuperado } from "./limite";
 import type { PromptIA } from "./prompts";
-import { validarRespuesta } from "./respuestas";
+import { registrarErrorIA } from "./registro";
+import { extraerJson, validarRespuesta } from "./respuestas";
 
 export type DependenciasIA = {
   /** Usos de hoy de la persona (null si no se pueden contar). */
@@ -24,6 +25,12 @@ export type DependenciasIA = {
   llamar: (prompt: PromptIA) => Promise<ResultadoLlamada>;
 };
 
+/** Registra por qué se muestra «La IA no está disponible…» y devuelve ese mensaje. */
+function noDisponible<T>(motivo: string): ResultadoIA<T> {
+  registrarErrorIA(`Se muestra «no disponible»: ${motivo}`);
+  return { ok: false, error: MENSAJE_IA_NO_DISPONIBLE };
+}
+
 /**
  * Pide una propuesta a la IA y la devuelve ya validada, o un mensaje en español.
  * Nunca guarda nada: la persona revisa la propuesta y pulsa "Guardar".
@@ -34,16 +41,21 @@ export async function pedirPropuestaIA<T>(
   dependencias: DependenciasIA,
 ): Promise<ResultadoIA<T>> {
   const usos = await dependencias.contarUsosHoy();
-  if (usos === null) return { ok: false, error: MENSAJE_IA_NO_DISPONIBLE };
+  if (usos === null) return noDisponible("no se han podido contar los usos de hoy");
   if (limiteSuperado(usos)) return { ok: false, error: MENSAJE_LIMITE_SUPERADO };
 
-  if (!dependencias.iaConfigurada()) return { ok: false, error: MENSAJE_IA_NO_DISPONIBLE };
-  if (!(await dependencias.registrarUso())) return { ok: false, error: MENSAJE_IA_NO_DISPONIBLE };
+  if (!dependencias.iaConfigurada()) return noDisponible("la IA no está configurada");
+  if (!(await dependencias.registrarUso())) return noDisponible("no se ha podido apuntar el uso");
 
   const respuesta = await dependencias.llamar(prompt);
-  if (!respuesta.ok) return { ok: false, error: MENSAJE_IA_NO_DISPONIBLE };
+  if (!respuesta.ok) return noDisponible(`la llamada a Gemini ha fallado (${respuesta.motivo})`);
 
   const datos = validarRespuesta(respuesta.texto, validar);
-  if (datos === null) return { ok: false, error: MENSAJE_RESPUESTA_NO_VALIDA };
+  if (datos === null) {
+    // Solo el motivo, nunca el contenido de la respuesta (puede traer datos de la persona).
+    const motivo = extraerJson(respuesta.texto) === null ? "no es JSON" : "no tiene la forma esperada";
+    registrarErrorIA(`Respuesta de Gemini descartada: ${motivo}`);
+    return { ok: false, error: MENSAJE_RESPUESTA_NO_VALIDA };
+  }
   return { ok: true, datos };
 }
