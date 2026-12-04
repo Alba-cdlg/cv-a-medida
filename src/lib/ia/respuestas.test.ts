@@ -20,6 +20,7 @@ import {
   leerListaTextos,
   leerTexto,
   ordenarAptitudes,
+  quitarPartesQueNoCuentan,
   terminoNombradoEnOferta,
   textoDeLaPersona,
   validarPropuestaVersion,
@@ -572,7 +573,7 @@ describe("terminoNombradoEnOferta (C2.6b)", () => {
     ).toBe("Figma");
     expect(terminoNombradoEnOferta(elemento(A, "Grado en Pedagogia", "formacion"), "Grado en Pedagogía.")).toBe("Pedagogia");
     expect(terminoNombradoEnOferta(elemento(A, "Curso de Git"), "Control de versiones (Git).")).toBe("Git");
-    expect(terminoNombradoEnOferta(elemento(A, "Backend", "curso", ["Node.js"]), "Node.js y SQL")).toBe("Node.js");
+    expect(terminoNombradoEnOferta(elemento(A, "Backend con Node.js"), "Se pide Node.js y SQL.")).toBe("Node.js");
     expect(terminoNombradoEnOferta(elemento(A, "Programación en C++"), "Se pide C++.")).toBe("C++");
     expect(terminoNombradoEnOferta(elemento(A, "Gestión de ADMINISTRACIÓN"), "Puesto de Administracion.")).toBe("ADMINISTRACIÓN");
   });
@@ -586,8 +587,8 @@ describe("terminoNombradoEnOferta (C2.6b)", () => {
     expect(terminoNombradoEnOferta(figma, "Herramientas:\n- Figma\n- Miro")).toBe("Figma");
     // Límite: basta con que aparezca una vez con mayúscula.
     expect(terminoNombradoEnOferta(figma, "Usamos figma a diario. Imprescindible Figma.")).toBe("Figma");
-    // Excepciones que cuentan en minúscula: etiquetas, siglas del elemento e idiomas.
-    expect(terminoNombradoEnOferta(elemento(A, "Profesora", "experiencia", ["docencia"]), "Experiencia en docencia.")).toBe("docencia");
+    // Excepciones que cuentan en minúscula: siglas del elemento e idiomas.
+    expect(terminoNombradoEnOferta(elemento(A, "Profesora de docencia", "experiencia"), "Experiencia en docencia.")).toBeNull();
     expect(terminoNombradoEnOferta(elemento(A, "Inglés B2", "aptitud"), "Valorable inglés.")).toBe("Inglés");
   });
 
@@ -646,9 +647,19 @@ describe("terminoNombradoEnOferta (C2.6b)", () => {
     ).toBe("SSCE0110");
   });
 
-  it("mira las etiquetas además del título, pero no la descripción", () => {
-    expect(terminoNombradoEnOferta(elemento(A, "Bootcamp", "curso", ["Python"]), "Buscamos Python.")).toBe("Python");
-    expect(terminoNombradoEnOferta(elemento(A, "Bootcamp"), "Buscamos Python.")).toBeNull();
+  it("mira solo el título: las etiquetas no cuentan (C2.7)", () => {
+    // Válido: el término está en el título.
+    expect(terminoNombradoEnOferta(elemento(A, "Bootcamp de Python"), "Buscamos Python.")).toBe("Python");
+    // Inválido: solo coincide por etiqueta.
+    expect(terminoNombradoEnOferta(elemento(A, "Bootcamp", "curso", ["Python"]), "Buscamos Python.")).toBeNull();
+    expect(
+      terminoNombradoEnOferta(
+        elemento(A, "Python para análisis de datos", "curso", ["IA"]),
+        "Uso de herramientas de IA generativa.",
+      ),
+    ).toBeNull();
+    // Límite: título y etiqueta con la misma palabra; cuenta por el título.
+    expect(terminoNombradoEnOferta(elemento(A, "IA aplicada", "curso", ["IA"]), "Herramientas de IA.")).toBe("IA");
   });
 
   it("siglas de 2 letras: solo si están en mayúsculas en el elemento y en la oferta", () => {
@@ -674,13 +685,13 @@ describe("terminoNombradoEnOferta (C2.6b)", () => {
     expect(PALABRAS_IGNORADAS.has("experiencia")).toBe(true);
   });
 
-  it("si coinciden varios, cita el más específico (mayúscula fuera del inicio, sigla o etiqueta)", () => {
+  it("si coinciden varios, cita el más específico (sigla o mayúscula fuera del inicio)", () => {
     const figma = elemento(A, "Diseño de interfaces con Figma");
     expect(terminoNombradoEnOferta(figma, "Diseño de interfaces y prototipos en Figma.")).toBe("Figma");
     expect(terminoNombradoEnOferta(figma, "Perfil junior. Diseño de interfaces web.")).toBe("Diseño");
     expect(
-      terminoNombradoEnOferta(elemento(A, "Diseño gráfico", "curso", ["photoshop"]), "Diseño con Photoshop."),
-    ).toBe("photoshop");
+      terminoNombradoEnOferta(elemento(A, "Diseño gráfico con Photoshop", "curso"), "Diseño con Photoshop."),
+    ).toBe("Photoshop");
     expect(terminoNombradoEnOferta(elemento(A, "Inglés B2", "aptitud"), "Inglés alto.")).toBe("Inglés");
   });
 
@@ -824,7 +835,7 @@ describe("completarConLaOferta (C2.6b)", () => {
       { id: "moodle", motivo: "La oferta menciona «Moodle»." },
       { id: "canva", motivo: "La oferta menciona «Canva»." },
       { id: "office", motivo: "La oferta menciona «Office»." },
-      { id: "secundaria", motivo: "La oferta menciona «docencia»." },
+      // «Profesora de Secundaria» ya no entra por su etiqueta «docencia» (C2.7: solo títulos).
       { id: "certificado", motivo: "La oferta menciona «SSCE0110»." },
       // «Carnet de conducir B» no entra: la oferta lo escribe en minúscula (coste asumido del
       // filtro de mayúscula; lo cubre el prompt).
@@ -837,6 +848,217 @@ describe("completarConLaOferta (C2.6b)", () => {
     expect(completarConLaOferta([{ id: A, motivo: null }], elementos, todos, 2).map((e) => e.id)).toEqual([A, B]);
     expect(completarConLaOferta([{ id: A, motivo: null }], elementos, todos, 1)).toEqual([{ id: A, motivo: null }]);
     expect(completarConLaOferta([], elementos, todos, 0)).toEqual([]);
+  });
+});
+
+describe("quitarPartesQueNoCuentan (C2.7)", () => {
+  it("quita «Ofrecemos» hasta el siguiente encabezado del puesto, con cualquier forma de escribirlo", () => {
+    const formas = [
+      "Ofrecemos:",
+      "OFRECEMOS",
+      "Qué ofrecemos",
+      "¿Qué te ofrecemos?",
+      "**Beneficios**",
+      "## Beneficios:",
+      "- Ofrecemos:",
+      "• Lo que ofrecemos",
+    ];
+    for (const encabezado of formas) {
+      const oferta = `Requisitos:\n- Figma\n${encabezado}\n- Plan de formación en Python\nFunciones:\n- Diseñar en Canva`;
+      const limpia = quitarPartesQueNoCuentan(oferta);
+      expect(limpia).toContain("Figma");
+      expect(limpia).not.toContain("Python");
+      expect(limpia).not.toContain("formación");
+      expect(limpia).toContain("Canva");
+    }
+    // Sin dos puntos y con texto en la misma línea, y dentro de un párrafo tras un punto.
+    expect(quitarPartesQueNoCuentan("Ofrecemos contrato indefinido y plan de formación en Python.")).not.toContain("Python");
+    expect(
+      quitarPartesQueNoCuentan("Requisitos: Figma. Ofrecemos: curso de Python. Requisitos deseables: Canva."),
+    ).toBe("Requisitos: Figma.  Requisitos deseables: Canva.");
+  });
+
+  it("quita la cláusula de protección de datos / RGPD hasta el final", () => {
+    const formas = [
+      "Información básica sobre protección de datos: Responsable: Grupo Atenea.",
+      "PROTECCIÓN DE DATOS",
+      "Política de privacidad: Grupo Atenea.",
+      "Responsable del tratamiento: Grupo Atenea.",
+      "En cumplimiento del RGPD, Grupo Atenea tratará sus datos.",
+      "Sus datos personales serán tratados por Grupo Atenea.",
+    ];
+    for (const clausula of formas) {
+      const limpia = quitarPartesQueNoCuentan(`Requisitos: Figma.\n${clausula}\nFinalidad: Atenea.`);
+      expect(limpia).toContain("Figma");
+      expect(limpia).not.toContain("Atenea");
+    }
+  });
+
+  it("no toca lo que no son esos apartados (inválido: palabras sueltas dentro de una frase)", () => {
+    const oferta = "Requisitos:\n- Conocimientos de RGPD y protección de datos.\n- Explicar los beneficios del producto.";
+    expect(quitarPartesQueNoCuentan(oferta)).toBe(oferta);
+    // Una viñeta genérica dentro de «Ofrecemos» no reabre la búsqueda.
+    expect(quitarPartesQueNoCuentan("Ofrecemos:\n- Formación:\n- Curso de Python")).not.toContain("Python");
+  });
+
+  it("límite: texto vacío, solo «Ofrecemos» y sin saltos de línea", () => {
+    expect(quitarPartesQueNoCuentan("")).toBe("");
+    expect(quitarPartesQueNoCuentan("Ofrecemos").trim()).toBe("");
+    expect(quitarPartesQueNoCuentan("Prototipos en Figma.")).toBe("Prototipos en Figma.");
+  });
+});
+
+describe("quitarPartesQueNoCuentan: encabezados y viñetas (C2.7, ronda 2)", () => {
+  it("un encabezado del puesto en Markdown o en viñeta cierra «Ofrecemos»", () => {
+    expect(quitarPartesQueNoCuentan("Ofrecemos:\n- Contrato\n## Requisitos\n- Figma")).toBe(
+      "\n\n## Requisitos\n- Figma",
+    );
+    expect(quitarPartesQueNoCuentan("Ofrecemos:\n- Contrato\n- Requisitos:\n- Figma")).toBe(
+      "\n\n- Requisitos:\n- Figma",
+    );
+    expect(quitarPartesQueNoCuentan("Ofrecemos:\n- Contrato\n> **Funciones**\n- Figma")).toContain("Figma");
+    // Inválido: una viñeta normal dentro de «Ofrecemos» no reabre la búsqueda.
+    expect(quitarPartesQueNoCuentan("Ofrecemos\n- Tareas variadas\n- Puesto estable\n- Python")).not.toContain("Python");
+  });
+
+  it("reconoce los encabezados habituales del puesto detrás de «Ofrecemos»", () => {
+    const encabezados = [
+      "Tu perfil",
+      "Tus funciones:",
+      "El puesto",
+      "Nuestro perfil ideal:",
+      "Lo que buscamos",
+      "Lo que necesitamos:",
+      "Qué esperamos de ti",
+      "Se requiere:",
+      "Se requieren",
+      "Requerimos:",
+      "Tu rol",
+    ];
+    for (const encabezado of encabezados) {
+      const limpia = quitarPartesQueNoCuentan(`Ofrecemos\n- Python\n${encabezado}\n- Figma`);
+      expect(limpia, encabezado).toContain("Figma");
+      expect(limpia, encabezado).not.toContain("Python");
+    }
+  });
+
+  it("una viñeta de requisitos o funciones nunca abre la cláusula de protección de datos", () => {
+    expect(quitarPartesQueNoCuentan("Requisitos:\n- Figma\n- RGPD: conocimientos avanzados\n- Canva")).toContain("Canva");
+    expect(quitarPartesQueNoCuentan("Requisitos:\n- Protección de datos\n- Figma")).toContain("Figma");
+    expect(quitarPartesQueNoCuentan("Funciones:\n- Privacidad desde el diseño en apps\n- Figma")).toContain("Figma");
+    const sap = quitarPartesQueNoCuentan("Funciones:\n- En cumplimiento de la normativa, auditar en SAP.\n- Figma");
+    expect(sap).toContain("SAP");
+    expect(sap).toContain("Figma");
+    // Límite: la misma frase sin viñeta sí abre la cláusula.
+    expect(quitarPartesQueNoCuentan("Requisitos: Figma.\nEn cumplimiento de la normativa, Grupo Atenea.")).not.toContain("Atenea");
+  });
+
+  it("«Ofrecemos» con texto detrás: «un puesto…» no cuenta como beneficio y el resto quita solo esa frase", () => {
+    expect(quitarPartesQueNoCuentan("Ofrecemos un puesto de diseñador/a con Figma.\nRequisitos:\n- React")).toContain("Figma");
+    const oferta = "Ofrecemos un puesto de diseñador/a para trabajar con Figma y React. Imprescindible Canva.";
+    expect(quitarPartesQueNoCuentan(oferta)).toBe(oferta);
+    expect(quitarPartesQueNoCuentan("Ofrecemos una vacante como formadora de Moodle.")).toContain("Moodle");
+    // Solo se quita la frase de beneficios; la siguiente se conserva.
+    expect(quitarPartesQueNoCuentan("Ofrecemos contrato y curso de Python. Imprescindible Canva.")).toBe(
+      " Imprescindible Canva.",
+    );
+    // Una viñeta que empieza por «Beneficios» y sigue con texto no abre el apartado.
+    expect(quitarPartesQueNoCuentan("Requisitos:\n- Beneficios fiscales: conocimiento.\nPerfil: Figma")).toContain(
+      "Beneficios fiscales",
+    );
+  });
+});
+
+describe("quitarPartesQueNoCuentan: líneas de «Ofrecemos» que no son encabezados (C2.7, ronda 3)", () => {
+  it("una línea sin viñeta que empieza como un encabezado pero sigue con texto no reabre la búsqueda", () => {
+    const casos = [
+      "Requisitos:\n- Figma\nOfrecemos:\nPuesto estable e indefinido\nPlan de formación en Python",
+      "Requisitos: Figma.\nQué ofrecemos\nRol con proyección\nCurso de Python",
+      "Requisitos: Figma.\nOfrecemos:\nTareas variadas\nCurso de Python",
+      "Requisitos: Figma.\nOfrecemos\nExperiencia internacional\nPython",
+      "Requisitos: Figma.\nOfrecemos\nFormación: plan de carrera\nPython",
+    ];
+    for (const oferta of casos) {
+      const limpia = quitarPartesQueNoCuentan(oferta);
+      expect(limpia, oferta).toContain("Figma");
+      expect(limpia, oferta).not.toContain("Python");
+    }
+  });
+
+  it("los encabezados de verdad siguen cerrando (núcleo, calificativo, «:» final o «:» y texto)", () => {
+    const encabezados = [
+      "Requisitos",
+      "Tu perfil",
+      "Experiencia:",
+      "**Requisitos mínimos**",
+      "Requisitos deseables",
+      "Funciones del puesto:",
+      "Requisitos para el puesto:",
+      "Formación académica:",
+      "Requisitos: Figma",
+      "- Requisitos mínimos:",
+    ];
+    for (const encabezado of encabezados) {
+      const limpia = quitarPartesQueNoCuentan(`Ofrecemos:\n- Python\n${encabezado}\n- Figma`);
+      expect(limpia, encabezado).toContain("Figma");
+      expect(limpia, encabezado).not.toContain("Python");
+    }
+  });
+
+  it("límite: «Ofrecemos un puesto…» solo presenta el puesto si sigue «de» o «como» y el puesto", () => {
+    expect(quitarPartesQueNoCuentan("Requisitos: Figma.\nOfrecemos un puesto estable, formación en Python y seguro.")).toBe(
+      "Requisitos: Figma.\n",
+    );
+    expect(quitarPartesQueNoCuentan("Ofrecemos una oportunidad de crecimiento en Python. Imprescindible Figma.")).toBe(
+      " Imprescindible Figma.",
+    );
+    expect(quitarPartesQueNoCuentan("Ofrecemos un puesto de trabajo estable con curso de Python.")).not.toContain("Python");
+    // Válido: presenta el puesto.
+    const puesto = "Ofrecemos una oportunidad laboral como diseñadora en Figma.";
+    expect(quitarPartesQueNoCuentan(puesto)).toBe(puesto);
+    const oferta = "Ofrecemos un puesto de diseñador/a para trabajar con Figma y React. Imprescindible Canva.";
+    expect(quitarPartesQueNoCuentan(oferta)).toBe(oferta);
+  });
+});
+
+describe("completarConLaOferta: solo títulos y sin las partes que no cuentan (C2.7)", () => {
+  const oferta = [
+    "Diseñador/a de producto",
+    "Requisitos:",
+    "- Prototipos en Figma.",
+    "- Uso de herramientas de IA generativa.",
+    "Ofrecemos:",
+    "- Plan de formación en Competencias Digitales.",
+    "- Curso de Python para todo el equipo.",
+    "Información básica sobre protección de datos: Responsable del tratamiento: Grupo Atenea, S. L.",
+    "Finalidad: gestionar su candidatura.",
+  ].join("\n");
+  const trayectoria = [
+    elemento("python", "Python para análisis de datos", "curso", ["IA"]),
+    elemento("pythonApt", "Python", "aptitud", ["IA"]),
+    elemento("formadora", "Formadora de competencias digitales", "experiencia", ["formación"]),
+    elemento("atenea", "Proyecto Atenea", "proyecto"),
+    elemento("figma", "Diseño de interfaces con Figma"),
+    elemento("ia", "IA aplicada: agentes con Claude Code"),
+  ];
+
+  it("solo añade Figma e IA: no entra nada por etiqueta, por «Ofrecemos» ni por la cláusula", () => {
+    expect(completarConLaOferta([], trayectoria, oferta, 50)).toEqual([
+      { id: "figma", motivo: "La oferta menciona «Figma»." },
+      { id: "ia", motivo: "La oferta menciona «IA»." },
+    ]);
+  });
+
+  it("sin el recorte coincidirían (el caso es real): «Digitales», «Python» y «Atenea»", () => {
+    expect(terminoNombradoEnOferta(elemento("f", "Formadora de competencias digitales"), oferta)).toBe("digitales");
+    expect(terminoNombradoEnOferta(elemento("p", "Curso avanzado de Python"), oferta)).toBe("Python");
+    expect(terminoNombradoEnOferta(elemento("a", "Proyecto Atenea"), oferta)).toBe("Atenea");
+  });
+
+  it("límite: un elemento que solo coincide por etiqueta no entra aunque la etiqueta sea igual a la oferta", () => {
+    expect(
+      completarConLaOferta([], [elemento("x", "Bootcamp", "curso", ["Figma", "IA"])], "Requisitos: Figma e IA.", 10),
+    ).toEqual([]);
   });
 });
 

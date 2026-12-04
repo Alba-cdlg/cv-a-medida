@@ -254,10 +254,10 @@ type ElementoParaRevisar = Pick<
 
 /**
  * Palabras que no cuentan como «algo que la oferta nombra» en la red de seguridad (C2.6b),
- * escritas en minúsculas y sin tildes. Se ha elegido una lista de exclusión (y no recortar
- * la oferta por encabezados como «Ofrecemos» o «Protección de datos») porque las ofertas
- * pegadas de los portales pierden a menudo los saltos de línea y los encabezados, y una
- * lista es determinista y fácil de ampliar. Tampoco se exige mayúscula en el elemento,
+ * escritas en minúsculas y sin tildes. Desde la C2.7 la oferta también se recorta por
+ * encabezados («Ofrecemos», «Protección de datos»; ver `quitarPartesQueNoCuentan`), pero la
+ * lista se mantiene porque las ofertas pegadas de los portales pierden a menudo los saltos
+ * de línea y los encabezados, y una lista es determinista y fácil de ampliar. Tampoco se exige mayúscula en el elemento,
  * porque en los CV en español es habitual escribir los títulos con mayúsculas («Grado en
  * Trabajo Social») y se perderían términos válidos al inicio («Inglés B2», «Figma avanzado»).
  * Grupos:
@@ -385,42 +385,37 @@ function apareceConMayuscula(palabra: string, texto: string): boolean {
 }
 
 /**
- * Palabras del título y de las etiquetas, cada una con su prioridad para citarla en el motivo
- * (menor = más específica): 0 = siglas («IA», «SQL», «SSCE0110», ver `esSigla`); 1 = en el
- * título, con mayúscula y no al inicio («Figma», «Claude», «React»), o cualquier palabra de
- * las etiquetas (las elige la persona como palabras clave); 2 = el resto.
+ * Palabras del título, cada una con su prioridad para citarla en el motivo (menor = más
+ * específica): 0 = siglas («IA», «SQL», «SSCE0110», ver `esSigla`); 1 = con mayúscula y no al
+ * inicio («Figma», «Claude», «React»); 2 = el resto. Las etiquetas no se miran (C2.7): son
+ * categorías amplias («IA», «docencia») y colaban elementos sin relación con la oferta.
  */
 function palabrasConPrioridad(
-  elemento: Pick<ElementoParaRevisar, "titulo" | "etiquetas">,
-): { palabra: string; prioridad: number; deEtiqueta: boolean }[] {
-  const delTitulo = palabrasDe(elemento.titulo).map((palabra, i) => ({
+  elemento: Pick<ElementoParaRevisar, "titulo">,
+): { palabra: string; prioridad: number }[] {
+  return palabrasDe(elemento.titulo).map((palabra, i) => ({
     palabra,
-    deEtiqueta: false,
     prioridad: esSigla(palabra) ? 0 : i > 0 && /^\p{Lu}/u.test(palabra) ? 1 : 2,
   }));
-  const deEtiquetas = elemento.etiquetas
-    .flatMap(palabrasDe)
-    .map((palabra) => ({ palabra, prioridad: esSigla(palabra) ? 0 : 1, deEtiqueta: true }));
-  return [...delTitulo, ...deEtiquetas];
 }
 
-/** true si `palabra` (del elemento) cuenta como nombrada en la oferta (ver abajo). */
-function palabraNombradaEnOferta(palabra: string, deEtiqueta: boolean, oferta: string): boolean {
+/** true si `palabra` (del título del elemento) cuenta como nombrada en la oferta (ver abajo). */
+function palabraNombradaEnOferta(palabra: string, oferta: string): boolean {
   const normalizada = normalizarParaBuscar(palabra);
   if (PALABRAS_IGNORADAS.has(normalizada)) return false;
   if (/^\p{Lu}{2}$/u.test(palabra)) return siglaApareceEn(palabra, oferta);
   if (Array.from(normalizada).length < LONGITUD_MINIMA_TERMINO) return false;
   if (!/\p{L}/u.test(normalizada)) return false;
   if (!apareceEn(palabra, oferta)) return false;
-  if (deEtiqueta || esSigla(palabra) || IDIOMAS.has(normalizada)) return true;
+  if (esSigla(palabra) || IDIOMAS.has(normalizada)) return true;
   return apareceConMayuscula(palabra, oferta);
 }
 
 /**
- * Red de seguridad (C2.6b): término del título o de las etiquetas del elemento que la oferta
- * nombra literalmente, tal como está escrito en el elemento, o null si no hay ninguno.
+ * Red de seguridad (C2.6b): término del título del elemento que la oferta nombra
+ * literalmente, tal como está escrito en el elemento, o null si no hay ninguno.
  * Criterio conservador, para no meter ruido:
- * - se mira solo el título y las etiquetas (no la descripción ni la entidad);
+ * - se mira solo el título (C2.7: ni las etiquetas, ni la descripción, ni la entidad);
  * - cada palabra se compara como `apareceEn` (palabra completa, sin mayúsculas ni tildes);
  * - el término debe tener al menos `LONGITUD_MINIMA_TERMINO` caracteres, alguna letra (no
  *   vale un número suelto) y no estar en `PALABRAS_IGNORADAS`;
@@ -431,46 +426,178 @@ function palabraNombradaEnOferta(palabra: string, deEtiqueta: boolean, oferta: s
  *   al menos una vez con mayúscula inicial («prototipos en Figma», «Grado en Pedagogía»). Las
  *   palabras de condiciones y cláusulas van en minúscula («contrato por obra», «turno de
  *   tarde», «sexo, edad») y quedan fuera de raíz. Excepciones, que cuentan aunque la oferta
- *   las escriba en minúscula: las palabras de las etiquetas (las elige la persona), las
- *   siglas del elemento («AWS» frente a «aws») y los idiomas de `IDIOMAS` («inglés alto»).
+ *   las escriba en minúscula: las siglas del elemento («AWS» frente a «aws») y los idiomas de
+ *   `IDIOMAS` («inglés alto»).
  *   Coste asumido: un requisito escrito solo en minúscula («carnet de conducir B», «figma»)
  *   no entra por la red; de eso se encarga el prompt (regla prioritaria).
+ * Esta función recibe la oferta tal cual; `completarConLaOferta` le quita antes las partes
+ * que no cuentan (`quitarPartesQueNoCuentan`).
  * Si coinciden varios, se cita el más específico y, a igualdad, el primero (ver
  * `palabrasConPrioridad`): en «Diseño de interfaces con Figma», «Figma» antes que «Diseño»;
  * en «Certificado de Profesionalidad SSCE0110», «SSCE0110»; en «Inglés B2», «Inglés».
  */
 export function terminoNombradoEnOferta(
-  elemento: Pick<ElementoParaRevisar, "titulo" | "etiquetas">,
+  elemento: Pick<ElementoParaRevisar, "titulo">,
   oferta: string,
 ): string | null {
   const coinciden = palabrasConPrioridad(elemento).filter((p) =>
-    palabraNombradaEnOferta(p.palabra, p.deEtiqueta, oferta),
+    palabraNombradaEnOferta(p.palabra, oferta),
   );
   let mejor: (typeof coinciden)[number] | null = null;
   for (const p of coinciden) if (mejor === null || p.prioridad < mejor.prioridad) mejor = p;
   return mejor?.palabra ?? null;
 }
 
+/** Encabezado de beneficios («Ofrecemos», «Qué te ofrecemos», «Beneficios»...), sin el final. */
+const BENEFICIOS = String.raw`(?:(?:lo )?que )?(?:te |os |le |les )?ofrecemos|(?:nuestros |tus |sus )?beneficios`;
+
+/** «Beneficios» solo (con «:» opcional) o seguido de «:» y texto: abre el apartado. */
+const BENEFICIOS_ENCABEZADO = new RegExp(String.raw`^(?:${BENEFICIOS}) ?:`, "u");
+const BENEFICIOS_SOLO = new RegExp(String.raw`^(?:${BENEFICIOS}) ?:?$`, "u");
+/** «Ofrecemos …» seguido de texto en la misma frase: solo se quita esa frase. */
+const BENEFICIOS_CON_TEXTO = new RegExp(String.raw`^(?:${BENEFICIOS})(?![\p{L}\p{N}])`, "u");
+/**
+ * «Ofrecemos un puesto de diseñador/a…», «una vacante como…», «una oportunidad laboral
+ * como…»: presenta el puesto, no es un beneficio. Solo cuenta si el sustantivo va seguido de
+ * «de» o «como» y el puesto; con cualquier otra cosa detrás («un puesto estable», «una
+ * oportunidad de crecimiento», «un puesto de trabajo estable») es «Ofrecemos» + texto.
+ * «Oportunidad» solo vale con «como» («oportunidad de» suele ser un beneficio).
+ */
+const OFRECEMOS_PUESTO =
+  /^(?:te |os |le |les )?ofrecemos (?:un|una|la) (?:(?:puesto|vacante|posicion|empleo|trabajo)(?: laboral| profesional)? (?:como |de (?!(?:trabajo|empleo|larga|futuro|calidad|crecimiento|desarrollo|estabilidad|formacion)(?![\p{L}\p{N}])))|oportunidad(?: laboral| profesional)? como )/u;
+
+/** Inicio de la cláusula de protección de datos («Información básica sobre protección de datos»...). */
+const INICIO_PROTECCION_DATOS =
+  /^(?:(?:informacion|clausula|aviso|politica|nota)(?: \p{L}+)? (?:de|sobre) (?:la )?(?:proteccion de datos|privacidad)|proteccion de datos|privacidad|rgpd|lopd|responsable del tratamiento|en cumplimiento del?|de conformidad con|(?:sus|tus|los) datos(?: personales)? (?:seran|se incorporaran|se trataran|se tratan|forman))(?![\p{L}\p{N}])/u;
+
+/**
+ * Núcleo de los encabezados claros del puesto, sin palabras de más («Requisitos»,
+ * «Funciones», «Tu perfil», «Lo que buscamos», «Qué esperamos de ti», «Se requiere», «Tu rol»...).
+ */
+const NUCLEO_CLARO = String.raw`(?:(?:tus |sus |las |principales )?(?:funciones|responsabilidades|tareas)|(?:que )?requisitos|(?:(?:lo )?que )?(?:buscamos|necesitamos|pedimos)|(?:tu |el |nuestro )?(?:perfil|puesto|rol)|que esperamos de ti|se requieren?|requerimos|se valora(?:ra)?|valorable|valoramos|imprescindible|(?:descripcion|sobre)(?: del?| el| la| tu)? (?:puesto|empleo|oferta|vacante|rol)|que haras|tu dia a dia)`;
+
+/** Núcleo de los encabezados genéricos («Formación», «Experiencia», «Conocimientos»...). */
+const NUCLEO_GENERICO = String.raw`(?:conocimientos|experiencia|formacion|herramientas|habilidades|competencias|aptitudes|idiomas|titulacion|estudios)`;
+
+/** Calificativos habituales detrás del núcleo («Requisitos mínimos», «Funciones del puesto»). */
+const CALIFICATIVO = String.raw`(?: (?:minimos|minimas|deseables|deseados|imprescindibles|valorables|obligatorios|necesarios|principales|del puesto))?`;
+
+/** Núcleo (con calificativo opcional) que ocupa el trozo entero, con «:» opcional. */
+const CLARO_SOLO = new RegExp(String.raw`^${NUCLEO_CLARO}${CALIFICATIVO} ?:?$`, "u");
+const GENERICO_SOLO = new RegExp(String.raw`^${NUCLEO_GENERICO}${CALIFICATIVO} ?:?$`, "u");
+/** Encabezado con hasta 3 palabras de más que termina en «:» («Funciones del día a día:»). */
+const CLARO_TERMINA_EN_DOS_PUNTOS = new RegExp(String.raw`^${NUCLEO_CLARO}(?: \p{L}+){0,3} ?:$`, "u");
+const GENERICO_TERMINA_EN_DOS_PUNTOS = new RegExp(
+  String.raw`^${NUCLEO_GENERICO}(?: \p{L}+){0,3} ?:$`,
+  "u",
+);
+/** Núcleo claro (con calificativo opcional) seguido de «:» y texto («Requisitos: Figma»). */
+const CLARO_DOS_PUNTOS_TEXTO = new RegExp(String.raw`^${NUCLEO_CLARO}${CALIFICATIVO} ?:`, "u");
+
+/**
+ * true si el trozo cierra un apartado que no cuenta. Un encabezado claro («Requisitos»,
+ * «Tu perfil»...) cierra, con o sin viñeta, si:
+ * - es el núcleo, con un calificativo de la lista corta y «:» opcionales («Requisitos»,
+ *   «Tu perfil», «**Requisitos mínimos**», «- Requisitos»);
+ * - lleva pocas palabras de más y termina en «:» («Requisitos para el puesto:»);
+ * - y, solo sin viñeta, si es el núcleo seguido de «:» y texto («Requisitos: Figma»).
+ * Uno genérico («Experiencia», «Formación»...) cierra solo sin viñeta y en los dos primeros
+ * casos («Experiencia:», «Formación académica:»).
+ * Así no cierran las líneas de «Ofrecemos» que empiezan por esas palabras pero siguen con
+ * texto («Puesto estable e indefinido», «Rol con proyección», «Tareas variadas»,
+ * «Experiencia internacional», «- Formación:», «Formación: plan de carrera»).
+ */
+function cierraApartado(texto: string, conVineta: boolean): boolean {
+  if (CLARO_SOLO.test(texto) || CLARO_TERMINA_EN_DOS_PUNTOS.test(texto)) return true;
+  if (conVineta) return false;
+  return (
+    CLARO_DOS_PUNTOS_TEXTO.test(texto) ||
+    GENERICO_SOLO.test(texto) ||
+    GENERICO_TERMINA_EN_DOS_PUNTOS.test(texto)
+  );
+}
+
+/** Viñetas de lista al inicio de una línea («- », «• », «* », «1. »). */
+const VINETA = /^(?:[-–—•·▪◦]+|\*(?=\s)|\d+[.)])\s*/u;
+/** Marcas de Markdown al inicio de una línea («## », «> »): no son viñetas. */
+const MARCA = /^[#>]+\s*/u;
+
+/** Texto de un trozo de la oferta listo para comparar con los encabezados. */
+function paraComparar(trozo: string): { texto: string; conVineta: boolean } {
+  let texto = trozo.trim();
+  let conVineta = false;
+  for (;;) {
+    if (VINETA.test(texto)) {
+      conVineta = true;
+      texto = texto.replace(VINETA, "");
+    } else if (MARCA.test(texto)) texto = texto.replace(MARCA, "");
+    else break;
+  }
+  texto = normalizarParaBuscar(texto.replace(/[*_¿?¡!]/g, ""))
+    .replace(/\s+/g, " ")
+    .replace(/ :/g, ":")
+    .trim();
+  return { texto, conVineta };
+}
+
+/**
+ * C2.7: quita de la oferta las partes que no describen el puesto: los apartados de
+ * beneficios («Ofrecemos», «Qué ofrecemos», «Beneficios»...) y la cláusula de protección de
+ * datos / RGPD. La oferta se recorre por trozos (cada línea y, dentro de una línea, cada
+ * frase). Sin distinguir mayúsculas ni tildes, y con o sin marcas de Markdown («##», «**»):
+ * - un encabezado de beneficios solo («Ofrecemos», «- Qué ofrecemos:») o seguido de «:» y
+ *   texto sin viñeta («Ofrecemos: contrato…») abre una parte que no cuenta;
+ * - «Ofrecemos» seguido de texto en la misma frase («Ofrecemos contrato indefinido.») quita
+ *   solo esa frase; en viñeta («- Beneficios fiscales: …») no quita nada, y «Ofrecemos un
+ *   puesto / una vacante…» tampoco (presenta el puesto);
+ * - el inicio de la cláusula de protección de datos abre una parte que no cuenta, salvo en
+ *   viñeta (esa cláusula no va en listas; «- RGPD: conocimientos» es un requisito);
+ * - la parte que no cuenta llega hasta el siguiente encabezado del puesto
+ *   (`cierraApartado`: «Requisitos», «## Requisitos», «- Requisitos:», «Tu perfil»…) o hasta
+ *   el final.
+ * Los trozos quitados se dejan vacíos y se conservan los saltos de línea y espacios que los
+ * separan.
+ */
+export function quitarPartesQueNoCuentan(oferta: string): string {
+  const partes = oferta.split(/(\r?\n|(?<=[.!?;])[ \t]+)/);
+  let fuera = false;
+  for (let i = 0; i < partes.length; i += 2) {
+    const { texto, conVineta } = paraComparar(partes[i]);
+    let quitarSoloEste = false;
+    if (!conVineta && INICIO_PROTECCION_DATOS.test(texto)) fuera = true;
+    else if (OFRECEMOS_PUESTO.test(texto)) {
+      // Presenta el puesto: no es un beneficio.
+    } else if (BENEFICIOS_SOLO.test(texto) || (!conVineta && BENEFICIOS_ENCABEZADO.test(texto))) {
+      fuera = true;
+    } else if (!conVineta && BENEFICIOS_CON_TEXTO.test(texto)) quitarSoloEste = true;
+    else if (cierraApartado(texto, conVineta)) fuera = false;
+    if (fuera || quitarSoloEste) partes[i] = "";
+  }
+  return partes.join("");
+}
+
 /**
  * Red de seguridad (C2.6b), porque la IA no siempre obedece la regla de incluir lo que la
  * oferta nombra: añade al final de `propuestos`, en el orden de `elementos`, los que no
  * estaban ya y tienen un término nombrado en la oferta (`terminoNombradoEnOferta`), sin
- * pasar de `maximo` elementos en total. El motivo de cada añadido se genera sin IA y solo
+ * pasar de `maximo` elementos en total. Solo se mira la oferta sin las partes que no cuentan
+ * (C2.7, `quitarPartesQueNoCuentan`: «Ofrecemos», «Beneficios», protección de datos). El motivo de cada añadido se genera sin IA y solo
  * cita el término literal: «La oferta menciona «Figma».». No quita ni reordena lo propuesto
  * por la IA, y todo sigue siendo una propuesta que la persona revisa antes de guardar.
  */
 export function completarConLaOferta(
   propuestos: ElementoPropuesto[],
-  elementos: Pick<ElementoParaRevisar, "id" | "titulo" | "etiquetas">[],
+  elementos: Pick<ElementoParaRevisar, "id" | "titulo">[],
   oferta: string,
   maximo: number,
 ): ElementoPropuesto[] {
+  const queCuenta = quitarPartesQueNoCuentan(oferta);
   const resultado = propuestos.slice(0, Math.max(0, maximo));
   const ya = new Set(resultado.map((e) => e.id));
   for (const elemento of elementos) {
     if (resultado.length >= maximo) break;
     if (ya.has(elemento.id)) continue;
-    const termino = terminoNombradoEnOferta(elemento, oferta);
+    const termino = terminoNombradoEnOferta(elemento, queCuenta);
     if (termino === null) continue;
     ya.add(elemento.id);
     resultado.push({ id: elemento.id, motivo: `La oferta menciona «${termino}».` });
@@ -564,14 +691,16 @@ function unaLinea(valor: unknown): unknown {
  * (sin nombre o sin lista de elementos). Además:
  * - descarta los ids de elementos que no existen en los datos enviados y los repetidos, con
  *   su motivo (no-invención, ver `leerElementosPropuestos`);
- * - red de seguridad (C2.6b): añade los elementos cuyo título o etiquetas nombra la oferta y
- *   la IA no propuso (`completarConLaOferta`), sin pasar del límite de elementos;
+ * - red de seguridad (C2.6b): añade los elementos cuyo título nombra la oferta (sin
+ *   «Ofrecemos» ni la cláusula de protección de datos, C2.7) y la IA no propuso
+ *   (`completarConLaOferta`), sin pasar del límite de elementos;
  * - ordena las aptitudes: técnicas propuestas por la IA, resto e idiomas al final
  *   (`ordenarAptitudes`);
  * - recorta nombre, titular y resumen a los límites de una versión; el titular se pasa antes a
  *   una sola línea; titular y resumen son opcionales (si faltan, por ejemplo en respuestas
  *   sin esquema, quedan en "");
- * - de las palabras clave, se queda solo con las que aparecen en la oferta y no aparecen
+ * - de las palabras clave, se queda solo con las que aparecen en la oferta (sin las partes que
+ *   no cuentan, C2.7: `quitarPartesQueNoCuentan`) y no aparecen
  *   en la información de la persona, y descarta los idiomas con nivel MCER que la persona
  *   tiene con un nivel igual o superior (`idiomaConNivelCubierto`).
  */
@@ -599,13 +728,14 @@ export function validarPropuestaVersion(
   for (const { id, motivo } of propuestos) if (motivo !== null) motivos[id] = motivo;
 
   const textoPersona = textoDeLaPersona(contexto.datosPersona);
+  const ofertaQueCuenta = quitarPartesQueNoCuentan(contexto.oferta);
   const palabrasQueFaltan = leerListaTextos(
     leerCampo(json, "k", "palabras_clave_que_faltan"),
     LIMITES_PALABRAS_CLAVE.cantidad,
     LIMITES_PALABRAS_CLAVE.longitud,
   ).filter(
     (p) =>
-      apareceEn(p, contexto.oferta) &&
+      apareceEn(p, ofertaQueCuenta) &&
       !apareceEn(p, textoPersona) &&
       !idiomaConNivelCubierto(p, contexto.datosPersona),
   );
