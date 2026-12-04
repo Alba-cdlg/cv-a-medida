@@ -7,8 +7,43 @@ import type { PromptIA } from "./prompts";
 import { registrarAvisoIA, registrarErrorIA, textoSeguro } from "./registro";
 import type { DependenciasIA } from "./servicio";
 
-/** Tiempo máximo total de una llamada (reintentos y modelos de respaldo incluidos). */
-export const TIEMPO_MAXIMO_MS = 30_000;
+/**
+ * Presupuesto total de una llamada (reintentos y modelos de respaldo incluidos). Queda por
+ * debajo del `maxDuration = 60` (s) de las rutas que llaman a Gemini, con margen para leer
+ * de Supabase antes y validar después.
+ */
+export const TIEMPO_MAXIMO_MS = 50_000;
+
+/** Tope del modelo principal cuando hay respaldos (con un solo modelo, todo el presupuesto). */
+export const TOPE_PRINCIPAL_MS = 15_000;
+
+/** Tiempo mínimo para que merezca la pena lanzar un respaldo; con menos, no se prueba. */
+export const TOPE_MINIMO_RESPALDO_MS = 8_000;
+
+/**
+ * Tope (en ms) del modelo en la posición `indice` (0 = principal) de una cadena de
+ * `totalModelos`, con `restanteMs` del presupuesto total por gastar. Dentro de ese tope van
+ * todas sus peticiones (reintentos ante 429/503 y repeticiones sin esquema o sin
+ * `thinking_level` incluidos), de modo que un modelo lento no impide probar los siguientes:
+ * - Con un solo modelo: todo lo que queda.
+ * - Principal con respaldos: `TOPE_PRINCIPAL_MS` (o lo que quede, si es menos).
+ * - Respaldo: lo que queda repartido a partes iguales entre él y los que faltan, como mínimo
+ *   `TOPE_MINIMO_RESPALDO_MS` (aunque deje sin tiempo a los últimos) y nunca más de lo que
+ *   queda. Si quedan menos de `TOPE_MINIMO_RESPALDO_MS`, devuelve 0: no se lanza.
+ * Ejemplo con el presupuesto de 50 s, 1 principal y 3 respaldos que no responden: principal
+ * 0-15 s; quedan 35 s entre 3 → 11,7 s cada uno (15-26,7 s, 26,7-38,3 s y 38,3-50 s). Si un
+ * modelo falla antes de su tope, lo que sobra se reparte entre los siguientes.
+ */
+export function topeDelModelo(indice: number, totalModelos: number, restanteMs: number): number {
+  if (restanteMs <= 0) return 0;
+  if (indice === 0) {
+    return totalModelos <= 1 ? restanteMs : Math.min(TOPE_PRINCIPAL_MS, restanteMs);
+  }
+  if (restanteMs < TOPE_MINIMO_RESPALDO_MS) return 0;
+  const faltan = Math.max(1, totalModelos - indice);
+  const reparto = Math.floor(restanteMs / faltan);
+  return Math.min(restanteMs, Math.max(reparto, TOPE_MINIMO_RESPALDO_MS));
+}
 
 /** Reintentos como máximo ante 429/503 con cada modelo (con uno o dos modelos en total). */
 export const REINTENTOS_MAXIMOS = 2;
@@ -16,9 +51,10 @@ export const REINTENTOS_MAXIMOS = 2;
 /**
  * Cuántas veces se reintenta ante 429/503 el modelo en la posición `indice` (0 = principal)
  * de una cadena de `totalModelos`. Con uno o dos modelos, como siempre: `REINTENTOS_MAXIMOS`
- * cada uno. Con tres o más, para que quepan todos en los 30 s: el principal se reintenta una
- * vez (un 503 suelto se pasa con una espera corta) y los respaldos ninguna (si un respaldo
- * está saturado se salta al siguiente sin esperar).
+ * cada uno. Con tres o más, para que quepan todos en el presupuesto: el principal se reintenta
+ * una vez (un 503 suelto se pasa con una espera corta) y los respaldos ninguna (si un respaldo
+ * está saturado se salta al siguiente sin esperar). Los reintentos solo se hacen si caben en
+ * el tope de ese modelo (ver `topeDelModelo`).
  */
 export function reintentosPorModelo(indice: number, totalModelos: number): number {
   if (totalModelos <= 2) return REINTENTOS_MAXIMOS;
@@ -31,10 +67,17 @@ export const ESPERAS_REINTENTO_MS: readonly number[] = [1_000, 2_000];
 /**
  * Semilla fija para que la misma petición dé respuestas lo más parecidas posible entre
  * ejecuciones (Gemini no garantiza determinismo). No se envían `temperature`, `top_p` ni
- * `top_k` (los modelos actuales los ignoran) ni `thinking_level` (no todos los modelos
- * admiten los mismos valores y podría romper el modelo de respaldo).
+ * `top_k` (los modelos actuales los ignoran). Junto a la semilla va `NIVEL_RAZONAMIENTO`.
  */
 export const SEMILLA_IA = 20_240_601;
+
+/**
+ * Nivel de razonamiento (`generation_config.thinking_level`) que se pide: bajo, para que la
+ * respuesta llegue antes. «low» es el único valor que admiten todos los modelos que se usan
+ * («minimal» no lo admiten algunos). Si aun así un modelo responde 400 hablando de
+ * «thinking», se repite esa petición sin `thinking_level` (dentro del tope de ese modelo).
+ */
+export const NIVEL_RAZONAMIENTO = "low";
 
 const URL_API = "https://generativelanguage.googleapis.com/v1beta/interactions";
 
@@ -43,9 +86,12 @@ export type MotivoFalloIA = "sin_clave" | "cuota" | "tiempo" | "error";
 
 export type ResultadoLlamada = { ok: true; texto: string } | { ok: false; motivo: MotivoFalloIA };
 
+/** Qué parte de la petición rechazó Gemini con un 400 (y se puede quitar para repetirla). */
+type Rechazo = "esquema" | "razonamiento" | null;
+
 /**
  * Resultado de probar un modelo. Si falla indica si tiene sentido pasar al de respaldo, el
- * código HTTP (null si no lo hay: tiempo, red) y si Gemini rechazó el esquema JSON enviado.
+ * código HTTP (null si no lo hay: tiempo, red) y qué rechazó Gemini con un 400, si acaso.
  */
 type ResultadoModelo =
   | { ok: true; texto: string }
@@ -54,17 +100,22 @@ type ResultadoModelo =
       motivo: MotivoFalloIA;
       respaldo: boolean;
       codigo: number | null;
-      esquemaRechazado: boolean;
+      rechazo: Rechazo;
     };
 
-/** Fallo de un modelo (por defecto sin código HTTP y sin esquema rechazado). */
+/** Fallo de un modelo (por defecto sin código HTTP y sin nada rechazado). */
 function fallo(
   motivo: MotivoFalloIA,
   respaldo: boolean,
   codigo: number | null = null,
-  esquemaRechazado = false,
+  rechazo: Rechazo = null,
 ): ResultadoModelo {
-  return { ok: false, motivo, respaldo, codigo, esquemaRechazado };
+  return { ok: false, motivo, respaldo, codigo, rechazo };
+}
+
+/** Segundos para el log, con un decimal como mucho (15 000 → «15», 11 666 → «11.7»). */
+function segundos(ms: number): string {
+  return (Math.max(0, ms) / 1000).toFixed(1).replace(/\.0$/, "");
 }
 
 type Intento =
@@ -97,6 +148,20 @@ function registrarCambioDeModelo(anterior: string, siguiente: string): void {
 /** Avisa (en cualquier entorno) de que se repite la petición sin esquema (sin clave ni prompt). */
 function registrarReintentoSinEsquema(modelo: string): void {
   registrarAvisoIA(`Gemini (${modelo}) rechazó el esquema (HTTP 400): se reintenta sin esquema`);
+}
+
+/** Avisa (en cualquier entorno) de que se repite la petición sin `thinking_level`. */
+function registrarReintentoSinRazonamiento(modelo: string): void {
+  registrarAvisoIA(
+    `Gemini (${modelo}) rechazó thinking_level (HTTP 400): se reintenta sin thinking_level`,
+  );
+}
+
+/** Avisa (en cualquier entorno) de que un respaldo no se prueba por falta de tiempo. */
+function registrarSinTiempoParaRespaldo(modelo: string, restanteMs: number): void {
+  registrarAvisoIA(
+    `Gemini (${modelo}) no se prueba: quedan ${segundos(restanteMs)} s y el mínimo es ${segundos(TOPE_MINIMO_RESPALDO_MS)} s`,
+  );
 }
 
 /** Registra qué variables obligatorias faltan (solo sus nombres, nunca sus valores). */
@@ -158,12 +223,16 @@ function mensajeDeRed(error: unknown): string {
   return causa && causa !== error.message ? `${error.message} (${causa})` : error.message;
 }
 
-/** Una petición a Interactions (cuerpo incluido) con el tiempo que queda como tope. */
+/**
+ * Una petición a Interactions (cuerpo incluido) con el tiempo que queda como tope. Con
+ * `conRazonamiento` pide `thinking_level` bajo junto a la semilla.
+ */
 async function hacerPeticion(
   modelo: string,
   prompt: PromptIA,
   clave: string,
   topeMs: number,
+  conRazonamiento: boolean,
 ): Promise<Intento> {
   const controlador = new AbortController();
   let agotado = false;
@@ -184,7 +253,10 @@ async function hacerPeticion(
           mime_type: "application/json",
           ...(prompt.esquema ? { schema: prompt.esquema } : {}),
         },
-        generation_config: { seed: SEMILLA_IA },
+        generation_config: {
+          seed: SEMILLA_IA,
+          ...(conRazonamiento ? { thinking_level: NIVEL_RAZONAMIENTO } : {}),
+        },
         // No dejar guardados en Google los datos del CV.
         store: false,
       }),
@@ -201,24 +273,38 @@ async function hacerPeticion(
   }
 }
 
-/** Prueba un modelo, con hasta `reintentos` reintentos ante 429/503 mientras quede tiempo. */
+/** Opciones con las que se prueba un modelo. */
+type OpcionesModelo = {
+  /** Tiempo que queda del tope de este modelo (nunca más que el del presupuesto total). */
+  restanteMs: () => number;
+  /** Tope de este modelo, solo para el log. */
+  topeMs: number;
+  reintentos: number;
+  conRazonamiento: boolean;
+};
+
+/**
+ * Prueba un modelo, con hasta `reintentos` reintentos ante 429/503 mientras quede tiempo de
+ * su tope. Agotar el tope permite pasar al respaldo (si queda presupuesto total).
+ */
 async function probarModelo(
   modelo: string,
   prompt: PromptIA,
   clave: string,
-  restanteMs: () => number,
-  reintentos: number,
+  opciones: OpcionesModelo,
 ): Promise<ResultadoModelo> {
+  const { restanteMs, topeMs, reintentos, conRazonamiento } = opciones;
+  const tiempoAgotado = `tiempo agotado (tope ${segundos(topeMs)} s)`;
   for (let intento = 0; ; intento++) {
     const tope = restanteMs();
     if (tope <= 0) {
-      registrarFallo(modelo, "tiempo agotado", "sin tiempo para otra petición", clave);
-      return fallo("tiempo", false);
+      registrarFallo(modelo, tiempoAgotado, "sin tiempo para otra petición", clave);
+      return fallo("tiempo", true);
     }
 
-    const resultado = await hacerPeticion(modelo, prompt, clave, tope);
+    const resultado = await hacerPeticion(modelo, prompt, clave, tope, conRazonamiento);
     if (resultado.tipo === "tiempo") {
-      registrarFallo(modelo, "tiempo agotado", "", clave);
+      registrarFallo(modelo, tiempoAgotado, "", clave);
       return fallo("tiempo", true);
     }
     if (resultado.tipo === "red") {
@@ -236,7 +322,8 @@ async function probarModelo(
       return fallo("error", false, codigo);
     }
 
-    registrarFallo(modelo, `HTTP ${codigo}`, mensajeDeError(json), clave);
+    const mensaje = mensajeDeError(json);
+    registrarFallo(modelo, `HTTP ${codigo}`, mensaje, clave);
 
     if (codigo === 429 || codigo === 503) {
       const espera = ESPERAS_REINTENTO_MS[intento] ?? 0;
@@ -247,9 +334,16 @@ async function probarModelo(
       }
       return fallo(codigo === 429 ? "cuota" : "error", true, codigo);
     }
-    // 400 con esquema: lo más probable es que el modelo no admita ese esquema (por ejemplo,
-    // «too many states for serving»); quien llama reintenta sin él (ver `probarConEsquema`).
-    if (codigo === 400) return fallo("error", false, codigo, prompt.esquema !== undefined);
+    // 400 que habla de «thinking» habiendo enviado `thinking_level`: el modelo no admite ese
+    // nivel. 400 con esquema: lo más probable es que el modelo no admita ese esquema (por
+    // ejemplo, «too many states for serving»). En los dos casos quien llama repite la
+    // petición sin esa parte (ver `probarConAjustes`).
+    if (codigo === 400) {
+      if (conRazonamiento && /thinking/i.test(mensaje)) {
+        return fallo("error", false, codigo, "razonamiento");
+      }
+      return fallo("error", false, codigo, prompt.esquema !== undefined ? "esquema" : null);
+    }
     // 401/403 (clave mal o sin permiso): el respaldo fallaría igual.
     if (codigo === 401 || codigo === 403) return fallo("error", false, codigo);
     // 404 (modelo no disponible) y otros 5xx: se puede probar con el respaldo.
@@ -262,46 +356,62 @@ function sinEsquema(prompt: PromptIA): PromptIA {
   return { sistema: prompt.sistema, usuario: prompt.usuario };
 }
 
+/** Resultado de un modelo y si llegó a rechazar el esquema (para no enviarlo a los siguientes). */
+type ResultadoConAjustes = { resultado: ResultadoModelo; esquemaRechazado: boolean };
+
 /**
- * Prueba un modelo con el esquema (si `usarEsquema` y el prompt lo trae). Si Gemini rechaza
- * el esquema (HTTP 400 habiéndolo enviado), repite una vez con el mismo modelo sin esquema.
- * Si ese reintento también falla (otro 400, 429/503 tras sus reintentos, 404, 5xx, red o
- * tiempo), se permite pasar al respaldo; 401/403 siguen sin pasar. La respuesta se valida
- * después igual en `respuestas.ts`, con esquema o sin él.
+ * Prueba un modelo con el esquema (si `usarEsquema` y el prompt lo trae) y con
+ * `thinking_level`. Si Gemini rechaza `thinking_level` (400 que habla de «thinking»), repite
+ * sin él; si rechaza el esquema (HTTP 400 habiéndolo enviado), repite sin esquema. Cada
+ * ajuste se hace como mucho una vez y todo cuenta dentro del tope del modelo. Si tras algún
+ * ajuste vuelve a fallar (otro 400, 429/503 tras sus reintentos, 404, 5xx, red o tiempo), se
+ * permite pasar al respaldo; 401/403 siguen sin pasar. La respuesta se valida después igual
+ * en `respuestas.ts`, con esquema o sin él.
  */
-async function probarConEsquema(
+async function probarConAjustes(
   modelo: string,
   prompt: PromptIA,
   clave: string,
-  restanteMs: () => number,
   usarEsquema: boolean,
-  reintentos: number,
-): Promise<ResultadoModelo> {
-  const primero = await probarModelo(
-    modelo,
-    usarEsquema ? prompt : sinEsquema(prompt),
-    clave,
-    restanteMs,
-    reintentos,
-  );
-  if (primero.ok || !primero.esquemaRechazado) return primero;
+  opciones: Omit<OpcionesModelo, "conRazonamiento">,
+): Promise<ResultadoConAjustes> {
+  let peticion = usarEsquema ? prompt : sinEsquema(prompt);
+  let conRazonamiento = true;
+  let esquemaRechazado = false;
+  let ajustado = false;
+  for (;;) {
+    const resultado = await probarModelo(modelo, peticion, clave, { ...opciones, conRazonamiento });
+    if (resultado.ok) return { resultado, esquemaRechazado };
 
-  registrarReintentoSinEsquema(modelo);
-  const segundo = await probarModelo(modelo, sinEsquema(prompt), clave, restanteMs, reintentos);
-  if (segundo.ok) return segundo;
-  // Un 400 sin esquema tras rechazar el esquema: puede que sea cosa de este modelo.
-  return { ...segundo, respaldo: segundo.respaldo || segundo.codigo === 400, esquemaRechazado: true };
+    if (resultado.rechazo === "razonamiento" && conRazonamiento) {
+      registrarReintentoSinRazonamiento(modelo);
+      conRazonamiento = false;
+      ajustado = true;
+      continue;
+    }
+    if (resultado.rechazo === "esquema" && peticion.esquema !== undefined) {
+      registrarReintentoSinEsquema(modelo);
+      peticion = sinEsquema(peticion);
+      esquemaRechazado = true;
+      ajustado = true;
+      continue;
+    }
+    // Un 400 tras quitar el esquema o `thinking_level`: puede que sea cosa de este modelo.
+    const respaldo = resultado.respaldo || (ajustado && resultado.codigo === 400);
+    return { resultado: { ...resultado, respaldo }, esquemaRechazado };
+  }
 }
 
 /**
  * Envía el prompt a Gemini (API de Interactions) pidiendo la respuesta en JSON y devuelve el
  * texto tal cual (se valida después en `respuestas.ts`). Ante 429/503 reintenta (ver
- * `reintentosPorModelo`); ante un 400 con esquema repite sin esquema; si el modelo principal
- * sigue fallando prueba, en orden, los modelos de `GEMINI_MODEL_RESPALDO` hasta que uno
+ * `reintentosPorModelo`); ante un 400 con esquema repite sin esquema (y ante un 400 por
+ * `thinking_level`, sin él); si el modelo principal sigue fallando o agota su tope (ver
+ * `topeDelModelo`) prueba, en orden, los modelos de `GEMINI_MODEL_RESPALDO` hasta que uno
  * responda. En cuanto un modelo rechaza el esquema, los siguientes van directamente sin
  * esquema (es el mismo y lo más probable es que lo rechacen también; así se ahorran
  * peticiones dentro del presupuesto). Se deja de probar si el fallo no se arregla cambiando
- * de modelo (401/403, 400 sin esquema, respuesta no válida) o si se agota el tiempo; se
+ * de modelo (401/403, 400 sin esquema, respuesta no válida) o si no queda tiempo; se
  * devuelve el motivo del último fallo. Todo dentro de un único presupuesto de
  * `tiempoMaximoMs` y como una sola llamada (un solo uso del límite diario). Sin clave no
  * hace ninguna petición.
@@ -318,25 +428,29 @@ export async function llamarGemini(
   }
 
   const inicio = Date.now();
-  const restanteMs = () => tiempoMaximoMs - (Date.now() - inicio);
+  const restanteTotal = () => tiempoMaximoMs - (Date.now() - inicio);
   const modelos = [config.modelo, ...config.modelosRespaldo];
 
   let resultado: ResultadoModelo | null = null;
   let usarEsquema = true;
   for (const [indice, modelo] of modelos.entries()) {
-    if (resultado !== null) {
-      if (resultado.ok || !resultado.respaldo || restanteMs() <= 0) break;
-      if (resultado.esquemaRechazado) usarEsquema = false;
-      registrarCambioDeModelo(modelos[indice - 1], modelo);
+    if (resultado !== null && (resultado.ok || !resultado.respaldo)) break;
+
+    const topeMs = topeDelModelo(indice, modelos.length, restanteTotal());
+    if (topeMs <= 0) {
+      registrarSinTiempoParaRespaldo(modelo, restanteTotal());
+      break;
     }
-    resultado = await probarConEsquema(
-      modelo,
-      prompt,
-      config.clave,
-      restanteMs,
-      usarEsquema,
-      reintentosPorModelo(indice, modelos.length),
-    );
+    if (resultado !== null) registrarCambioDeModelo(modelos[indice - 1], modelo);
+
+    const inicioModelo = Date.now();
+    const probado = await probarConAjustes(modelo, prompt, config.clave, usarEsquema, {
+      restanteMs: () => Math.min(topeMs - (Date.now() - inicioModelo), restanteTotal()),
+      topeMs,
+      reintentos: reintentosPorModelo(indice, modelos.length),
+    });
+    resultado = probado.resultado;
+    if (probado.esquemaRechazado) usarEsquema = false;
   }
   if (resultado === null) {
     registrarErrorIA("Gemini: no hay ningún modelo que probar");

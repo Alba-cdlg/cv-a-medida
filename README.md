@@ -44,8 +44,9 @@ El historial real del equipo está en [`docs/REGISTRO.md`](./docs/REGISTRO.md).
 2. Copia el nombre exacto de un modelo **Flash** gratuito.
 3. Opcional: en `GEMINI_MODEL_RESPALDO` pon uno o varios modelos más, **separados por comas**
    (por ejemplo `gemini-3.6-flash,gemini-3.1-flash-lite`). Si el principal falla o está
-   saturado se prueban en orden hasta que uno responda, todo dentro de los 30 s de la
-   petición y como un solo uso del límite diario.
+   saturado (o tarda demasiado) se prueban en orden hasta que uno responda, todo dentro de
+   los 50 s de la petición (el principal tiene 15 s; los respaldos se reparten el resto) y
+   como un solo uso del límite diario.
 
 > En el plan gratuito, Google puede usar lo que envías para mejorar sus productos. Usa datos
 > inventados en la cuenta de prueba.

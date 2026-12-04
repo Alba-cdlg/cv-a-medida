@@ -4,10 +4,14 @@ import {
   dependenciasIA,
   ESPERAS_REINTENTO_MS,
   llamarGemini,
+  NIVEL_RAZONAMIENTO,
   REINTENTOS_MAXIMOS,
   reintentosPorModelo,
   SEMILLA_IA,
   TIEMPO_MAXIMO_MS,
+  TOPE_MINIMO_RESPALDO_MS,
+  TOPE_PRINCIPAL_MS,
+  topeDelModelo,
 } from "./cliente";
 import type { ClienteUsos } from "./limite";
 import type { PromptIA } from "./prompts";
@@ -16,6 +20,8 @@ import { pedirPropuestaIA } from "./servicio";
 
 const CLAVE = "clave-secreta-de-prueba";
 const prompt = { sistema: "reglas del sistema", usuario: "Datos personales de Ana" };
+/** `generation_config` que se envía siempre: semilla y razonamiento bajo (P2). */
+const CONFIG_GENERACION = { seed: SEMILLA_IA, thinking_level: "low" };
 
 /** Interacción completada con un paso de pensamiento y la salida del modelo en dos trozos. */
 function interaccion(texto: string, status = "completed"): Response {
@@ -120,12 +126,12 @@ describe("llamarGemini: petición y lectura de la respuesta", () => {
       system_instruction: "reglas del sistema",
       input: "Datos personales de Ana",
       response_format: { type: "text", mime_type: "application/json" },
-      generation_config: { seed: SEMILLA_IA },
+      generation_config: CONFIG_GENERACION,
       store: false,
     });
   });
 
-  it("con esquema lo manda en response_format.schema; sin temperatura ni thinking_level (C2.4)", async () => {
+  it("con esquema lo manda en response_format.schema; con thinking_level bajo y sin temperatura (C2.4, P2)", async () => {
     const esquema = {
       type: "object" as const,
       properties: { nombre: { type: "string" as const } },
@@ -139,11 +145,11 @@ describe("llamarGemini: petición y lectura de la respuesta", () => {
       system_instruction: "reglas del sistema",
       input: "Datos personales de Ana",
       response_format: { type: "text", mime_type: "application/json", schema: esquema },
-      generation_config: { seed: SEMILLA_IA },
+      generation_config: CONFIG_GENERACION,
       store: false,
     });
     const texto = String((fetchFalso.mock.calls[0] as unknown as Llamada)[1].body);
-    for (const prohibido of ["temperature", "top_p", "top_k", "thinking_level"]) {
+    for (const prohibido of ["temperature", "top_p", "top_k"]) {
       expect(texto).not.toContain(prohibido);
     }
   });
@@ -158,8 +164,8 @@ describe("llamarGemini: petición y lectura de la respuesta", () => {
     vi.stubGlobal("fetch", fetchFalso);
     await llamarGemini(prompt);
     expect(fetchFalso).toHaveBeenCalledTimes(2);
-    expect(cuerpoEnviado(fetchFalso, 0).generation_config).toEqual({ seed: SEMILLA_IA });
-    expect(cuerpoEnviado(fetchFalso, 1).generation_config).toEqual({ seed: SEMILLA_IA });
+    expect(cuerpoEnviado(fetchFalso, 0).generation_config).toEqual(CONFIG_GENERACION);
+    expect(cuerpoEnviado(fetchFalso, 1).generation_config).toEqual(CONFIG_GENERACION);
     expect(cuerpoEnviado(fetchFalso, 1).model).toBe("modelo-respaldo");
   });
 
@@ -478,22 +484,52 @@ describe("llamarGemini: varios modelos de respaldo (C2.8)", () => {
     expect(fetchFalso).toHaveBeenCalledTimes(1);
   });
 
-  it("tope de 30 s: si se agota el tiempo a mitad de la cadena para y devuelve «tiempo»", async () => {
+  it("varios respaldos lentos (P2): cada uno cortado a su tope, total de 50 s y «tiempo»", async () => {
     vi.useFakeTimers();
-    // Cada petición tarda 12 s en dar 503: principal (0-12 s), espera de 1 s, reintento
-    // (13-25 s) y respaldo-a cortado a los 30 s; respaldo-b y respaldo-c no llegan a probarse.
+    const r = { avisos: vi.spyOn(console, "warn"), errores: vi.spyOn(console, "error") };
+    // Cada petición tarda 12 s en dar 503. Principal: 0-12 s (503), espera de 1 s y reintento
+    // cortado a los 15 s (su tope). Quedan 35 s entre 3 respaldos: 11,7 s cada uno, todos
+    // cortados (15-26,7 s, 26,7-38,3 s y 38,3-50 s).
     const fetchFalso = fetchLento(12_000, () => errorHttp(503));
     vi.stubGlobal("fetch", fetchFalso);
     let resultado: unknown = null;
-    void llamarGemini(prompt).then((r) => (resultado = r));
-    await vi.advanceTimersByTimeAsync(TIEMPO_MAXIMO_MS - 1);
+    void llamarGemini(prompt).then((res) => (resultado = res));
+    await vi.advanceTimersByTimeAsync(TOPE_PRINCIPAL_MS);
+    expect(modelosPedidos(fetchFalso)).toEqual(["modelo-principal", "modelo-principal", "respaldo-a"]);
+    await vi.advanceTimersByTimeAsync(TIEMPO_MAXIMO_MS - TOPE_PRINCIPAL_MS - 1);
     expect(resultado).toBeNull();
     await vi.advanceTimersByTimeAsync(1);
     expect(resultado).toEqual({ ok: false, motivo: "tiempo" });
-    expect(modelosPedidos(fetchFalso)).toEqual(["modelo-principal", "modelo-principal", "respaldo-a"]);
-    // Nada sigue pendiente después de los 30 s.
+    expect(modelosPedidos(fetchFalso)).toEqual([
+      "modelo-principal",
+      "modelo-principal",
+      "respaldo-a",
+      "respaldo-b",
+      "respaldo-c",
+    ]);
+    const errores = r.errores.mock.calls.flat().map(String);
+    expect(errores).toContain("[IA] Gemini (modelo-principal) falló: tiempo agotado (tope 15 s)");
+    expect(errores).toContain("[IA] Gemini (respaldo-a) falló: tiempo agotado (tope 11.7 s)");
+    expect(errores).toContain("[IA] Gemini (respaldo-c) falló: tiempo agotado (tope 11.7 s)");
+    // Nada sigue pendiente después de los 50 s.
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(fetchFalso).toHaveBeenCalledTimes(3);
+    expect(fetchFalso).toHaveBeenCalledTimes(5);
+  });
+
+  it("límite (P2): si al respaldo le queda menos del mínimo no se lanza", async () => {
+    vi.useFakeTimers();
+    // Presupuesto de 20 s: principal 15 s colgado; quedan 5 s (< mínimo) para respaldo-a.
+    const fetchFalso = fetchColgado();
+    vi.stubGlobal("fetch", fetchFalso);
+    const aviso = vi.spyOn(console, "warn");
+    let resultado: unknown = null;
+    void llamarGemini(prompt, 20_000).then((res) => (resultado = res));
+    await vi.advanceTimersByTimeAsync(TOPE_PRINCIPAL_MS);
+    expect(resultado).toEqual({ ok: false, motivo: "tiempo" });
+    expect(modelosPedidos(fetchFalso)).toEqual(["modelo-principal"]);
+    expect(aviso.mock.calls.flat().map(String)).toContain(
+      "[IA] Gemini (respaldo-a) no se prueba: quedan 5 s y el mínimo es 8 s",
+    );
   });
 
   it("esquema rechazado en el principal → todos los respaldos van sin esquema", async () => {
@@ -609,7 +645,7 @@ describe("llamarGemini: esquema rechazado (C2.5)", () => {
     expect(segundo.model).toBe("modelo-principal");
     expect(segundo.response_format).toEqual(FORMATO_SIN_ESQUEMA);
     expect(String((fetchFalso.mock.calls[1] as unknown as Llamada)[1].body)).not.toContain('"schema"');
-    expect(segundo.generation_config).toEqual({ seed: SEMILLA_IA });
+    expect(segundo.generation_config).toEqual(CONFIG_GENERACION);
     expect(registrarUso).toHaveBeenCalledTimes(1);
   });
 
@@ -748,9 +784,43 @@ describe("llamarGemini: esquema rechazado (C2.5)", () => {
   });
 });
 
-describe("llamarGemini: tope de 30 s", () => {
-  it("tiempo agotado → motivo «tiempo» al llegar a los 30 s", async () => {
-    expect(TIEMPO_MAXIMO_MS).toBe(30_000);
+describe("topeDelModelo (P2)", () => {
+  it("presupuesto de 50 s y tope del principal de 15 s", () => {
+    expect(TIEMPO_MAXIMO_MS).toBe(50_000);
+    expect(TOPE_PRINCIPAL_MS).toBe(15_000);
+    expect(TIEMPO_MAXIMO_MS).toBeLessThan(60_000);
+  });
+
+  it("un solo modelo: todo lo que queda", () => {
+    expect(topeDelModelo(0, 1, TIEMPO_MAXIMO_MS)).toBe(TIEMPO_MAXIMO_MS);
+  });
+
+  it("1 principal + 3 respaldos que no responden: 15 s y luego 35 s a partes iguales", () => {
+    expect(topeDelModelo(0, 4, 50_000)).toBe(15_000);
+    expect(topeDelModelo(1, 4, 35_000)).toBe(11_666);
+    expect(topeDelModelo(2, 4, 23_334)).toBe(11_667);
+    expect(topeDelModelo(3, 4, 11_667)).toBe(11_667);
+  });
+
+  it("un respaldo que queda solo se lleva todo lo que queda", () => {
+    expect(topeDelModelo(1, 2, 35_000)).toBe(35_000);
+  });
+
+  it("límite: el reparto nunca baja del mínimo ni pasa de lo que queda", () => {
+    expect(topeDelModelo(1, 5, 20_000)).toBe(TOPE_MINIMO_RESPALDO_MS);
+    expect(topeDelModelo(1, 3, TOPE_MINIMO_RESPALDO_MS)).toBe(TOPE_MINIMO_RESPALDO_MS);
+    expect(topeDelModelo(0, 3, 10_000)).toBe(10_000);
+  });
+
+  it("límite: sin tiempo para el mínimo, el respaldo no se lanza (0)", () => {
+    expect(topeDelModelo(1, 2, TOPE_MINIMO_RESPALDO_MS - 1)).toBe(0);
+    expect(topeDelModelo(0, 1, 0)).toBe(0);
+    expect(topeDelModelo(2, 3, -5)).toBe(0);
+  });
+});
+
+describe("llamarGemini: presupuesto total y tope por modelo (P2)", () => {
+  it("un solo modelo colgado → motivo «tiempo» al llegar a los 50 s", async () => {
     vi.useFakeTimers();
     const fetchFalso = fetchColgado();
     vi.stubGlobal("fetch", fetchFalso);
@@ -760,32 +830,73 @@ describe("llamarGemini: tope de 30 s", () => {
     expect(resultado).toBeNull();
     await vi.advanceTimersByTimeAsync(1);
     expect(resultado).toEqual({ ok: false, motivo: "tiempo" });
+    expect(fetchFalso).toHaveBeenCalledTimes(1);
   });
 
-  it("reintentos y respaldo comparten el mismo presupuesto de 30 s", async () => {
+  it("principal lento → se corta a los 15 s y el respaldo responde dentro del presupuesto, un solo uso", async () => {
     vi.stubEnv("GEMINI_MODEL_RESPALDO", "modelo-respaldo");
     vi.useFakeTimers();
-    // El principal tarda 20 s en dar 503; el reintento se queda colgado hasta agotar el tiempo.
-    let i = 0;
+    const error = vi.spyOn(console, "error");
+    const colgado = fetchColgado();
+    const respaldo = fetchLento(10_000, () => interaccion('{"resumen": "Hola"}'));
+    const fetchFalso = vi.fn((url: string, init: RequestInit) =>
+      fetchFalso.mock.calls.length === 1 ? colgado(url, init) : respaldo(url, init),
+    );
+    vi.stubGlobal("fetch", fetchFalso);
+    const registrarUso = vi.fn(async () => true);
+    let resultado: unknown = null;
+    void pedirPropuestaIA(prompt, (json) => json, {
+      contarUsosHoy: async () => 0,
+      registrarUso,
+      iaConfigurada: () => true,
+      llamar: (p) => llamarGemini(p),
+    }).then((r) => (resultado = r));
+
+    await vi.advanceTimersByTimeAsync(TOPE_PRINCIPAL_MS - 1);
+    expect(fetchFalso).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    // A los 15 s se corta el principal y se lanza el respaldo.
+    expect(modelosPedidos(fetchFalso)).toEqual(["modelo-principal", "modelo-respaldo"]);
+    expect(error.mock.calls.flat().map(String)).toContain(
+      "[IA] Gemini (modelo-principal) falló: tiempo agotado (tope 15 s)",
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    // A los 25 s (dentro de los 50 s) llega la respuesta del respaldo.
+    expect(resultado).toEqual({ ok: true, datos: { resumen: "Hola" } });
+    expect(registrarUso).toHaveBeenCalledTimes(1);
+  });
+
+  it("los reintentos ante 503 cuentan dentro del tope del principal", async () => {
+    vi.stubEnv("GEMINI_MODEL_RESPALDO", "modelo-respaldo");
+    vi.useFakeTimers();
+    // El principal tarda 10 s en dar 503; tras 1 s de espera el reintento se cuelga y se corta
+    // a los 15 s (tope del principal); el respaldo responde al momento.
     const colgado = fetchColgado();
     const fetchFalso = vi.fn(async (url: string, init: RequestInit) => {
-      i++;
-      if (i === 1) {
-        await new Promise((resolve) => setTimeout(resolve, 20_000));
+      const n = fetchFalso.mock.calls.length;
+      if (n === 1) {
+        await new Promise((resolve) => setTimeout(resolve, 10_000));
         return errorHttp(503);
       }
-      return colgado(url, init);
+      if (n === 2) return colgado(url, init);
+      return interaccion('{"r": 1}');
     });
     vi.stubGlobal("fetch", fetchFalso);
     let resultado: unknown = null;
     void llamarGemini(prompt).then((r) => (resultado = r));
-    await vi.advanceTimersByTimeAsync(TIEMPO_MAXIMO_MS);
-    expect(resultado).toEqual({ ok: false, motivo: "tiempo" });
-    // Petición inicial y un reintento; no queda tiempo para el respaldo.
+    await vi.advanceTimersByTimeAsync(TOPE_PRINCIPAL_MS - 1);
+    expect(resultado).toBeNull();
     expect(fetchFalso).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(resultado).toEqual({ ok: true, texto: '{"r": 1}' });
+    expect(modelosPedidos(fetchFalso)).toEqual([
+      "modelo-principal",
+      "modelo-principal",
+      "modelo-respaldo",
+    ]);
   });
 
-  it("400 de esquema a los 29 s y reintento sin esquema colgado → «tiempo» a los 30 s, sin respaldo y un solo uso (C2.6b)", async () => {
+  it("400 de esquema a los 14 s y reintento sin esquema colgado → respaldo sin esquema, «tiempo» a los 50 s y un solo uso (C2.6b, P2)", async () => {
     vi.stubEnv("GEMINI_MODEL_RESPALDO", "modelo-respaldo");
     vi.useFakeTimers();
     const conEsquema: PromptIA = {
@@ -797,7 +908,7 @@ describe("llamarGemini: tope de 30 s", () => {
     const fetchFalso = vi.fn(async (url: string, init: RequestInit) => {
       i++;
       if (i === 1) {
-        await new Promise((resolve) => setTimeout(resolve, 29_000));
+        await new Promise((resolve) => setTimeout(resolve, 14_000));
         return errorHttp(400, "too many states for serving");
       }
       return colgado(url, init);
@@ -816,19 +927,26 @@ describe("llamarGemini: tope de 30 s", () => {
         return r;
       },
     }).then((r) => (resultado = r));
-    await vi.advanceTimersByTimeAsync(TIEMPO_MAXIMO_MS - 1);
+    await vi.advanceTimersByTimeAsync(TOPE_PRINCIPAL_MS);
+    // El reintento sin esquema se corta a los 15 s y se pasa al respaldo, ya sin esquema.
+    expect(fetchFalso).toHaveBeenCalledTimes(3);
+    expect(cuerpoEnviado(fetchFalso, 1).model).toBe("modelo-principal");
+    expect(cuerpoEnviado(fetchFalso, 2).model).toBe("modelo-respaldo");
+    for (const n of [1, 2]) {
+      expect(cuerpoEnviado(fetchFalso, n).response_format).toEqual({
+        type: "text",
+        mime_type: "application/json",
+      });
+    }
+    await vi.advanceTimersByTimeAsync(TIEMPO_MAXIMO_MS - TOPE_PRINCIPAL_MS - 1);
     expect(resultado).toBeNull();
     await vi.advanceTimersByTimeAsync(1);
     expect(motivo).toBe("tiempo");
     expect(resultado).toEqual({ ok: false, error: MENSAJE_IA_NO_DISPONIBLE });
-    // Petición con esquema y reintento sin esquema; no queda tiempo para el respaldo.
-    expect(fetchFalso).toHaveBeenCalledTimes(2);
-    expect(cuerpoEnviado(fetchFalso, 1).model).toBe("modelo-principal");
-    expect(cuerpoEnviado(fetchFalso, 1).response_format).toEqual({ type: "text", mime_type: "application/json" });
     expect(registrarUso).toHaveBeenCalledTimes(1);
-    // Nada sigue pendiente después de los 30 s.
+    // Nada sigue pendiente después de los 50 s.
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(fetchFalso).toHaveBeenCalledTimes(2);
+    expect(fetchFalso).toHaveBeenCalledTimes(3);
   });
 
   it("límite: no reintenta si la espera no cabe en el tiempo que queda", async () => {
@@ -896,7 +1014,7 @@ describe("llamarGemini: registro de errores (P1: también fuera de desarrollo)",
     expect(await promesa).toEqual({ ok: false, motivo: "tiempo" });
     expect(r.errores()).toEqual([
       "[IA] Gemini (modelo-principal) falló: error de red · fetch failed (getaddrinfo ENOTFOUND)",
-      "[IA] Gemini (respaldo-a) falló: tiempo agotado",
+      "[IA] Gemini (respaldo-a) falló: tiempo agotado (tope 50 s)",
     ]);
     expect(r.avisos()).toEqual([
       "[IA] Gemini (modelo-principal) no respondió: se prueba el respaldo respaldo-a",
@@ -962,6 +1080,93 @@ describe("llamarGemini: registro de errores (P1: también fuera de desarrollo)",
       "[IA] No se han podido contar los usos de hoy: sin conexión",
       "[IA] Se muestra «no disponible»: no se han podido contar los usos de hoy",
     ]);
+  });
+});
+
+describe("llamarGemini: razonamiento bajo (P2)", () => {
+  const esquema = {
+    type: "object" as const,
+    properties: { n: { type: "string" as const } },
+    required: ["n"],
+  };
+  const MENSAJE_THINKING = "thinking_level 'low' is not supported for this model";
+
+  it("el cuerpo lleva generation_config.thinking_level = «low» y la semilla", async () => {
+    expect(NIVEL_RAZONAMIENTO).toBe("low");
+    const fetchFalso = fetchConRespuestas(() => interaccion("{}"));
+    vi.stubGlobal("fetch", fetchFalso);
+    await llamarGemini(prompt);
+    expect(cuerpoEnviado(fetchFalso).generation_config).toEqual({
+      seed: SEMILLA_IA,
+      thinking_level: "low",
+    });
+  });
+
+  it("400 que menciona «thinking» → repite sin thinking_level (con la semilla) y avisa", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const aviso = vi.spyOn(console, "warn");
+    const fetchFalso = fetchConRespuestas(
+      () => errorHttp(400, `${MENSAJE_THINKING} (key ${CLAVE})`),
+      () => interaccion('{"n": "x"}'),
+    );
+    vi.stubGlobal("fetch", fetchFalso);
+    expect(await llamarGemini(prompt)).toEqual({ ok: true, texto: '{"n": "x"}' });
+    expect(modelosPedidos(fetchFalso)).toEqual(["modelo-principal", "modelo-principal"]);
+    expect(cuerpoEnviado(fetchFalso, 1).generation_config).toEqual({ seed: SEMILLA_IA });
+    const avisos = aviso.mock.calls.flat().map(String);
+    expect(avisos).toEqual([
+      "[IA] Gemini (modelo-principal) rechazó thinking_level (HTTP 400): se reintenta sin thinking_level",
+    ]);
+    expect(avisos.join("\n")).not.toContain(CLAVE);
+  });
+
+  it("con esquema: el 400 de «thinking» no quita el esquema; si luego rechaza el esquema, quita también el esquema", async () => {
+    const fetchFalso = fetchConRespuestas(
+      () => errorHttp(400, MENSAJE_THINKING),
+      () => errorHttp(400, "too many states for serving"),
+      () => interaccion('{"n": "x"}'),
+    );
+    vi.stubGlobal("fetch", fetchFalso);
+    expect(await llamarGemini({ ...prompt, esquema })).toEqual({ ok: true, texto: '{"n": "x"}' });
+    expect(fetchFalso).toHaveBeenCalledTimes(3);
+    expect(cuerpoEnviado(fetchFalso, 1).response_format).toEqual({
+      type: "text",
+      mime_type: "application/json",
+      schema: esquema,
+    });
+    expect(cuerpoEnviado(fetchFalso, 1).generation_config).toEqual({ seed: SEMILLA_IA });
+    expect(cuerpoEnviado(fetchFalso, 2).response_format).toEqual({
+      type: "text",
+      mime_type: "application/json",
+    });
+    expect(cuerpoEnviado(fetchFalso, 2).generation_config).toEqual({ seed: SEMILLA_IA });
+  });
+
+  it("límite: sin respaldo, si sin thinking_level vuelve a dar 400 → «error» tras 2 peticiones", async () => {
+    const fetchFalso = fetchConRespuestas(() => errorHttp(400, MENSAJE_THINKING));
+    vi.stubGlobal("fetch", fetchFalso);
+    expect(await llamarGemini(prompt)).toEqual({ ok: false, motivo: "error" });
+    expect(fetchFalso).toHaveBeenCalledTimes(2);
+  });
+
+  it("el respaldo vuelve a pedir thinking_level aunque el principal lo rechazara", async () => {
+    vi.stubEnv("GEMINI_MODEL_RESPALDO", "modelo-respaldo");
+    const fetchFalso = fetchConRespuestas(
+      () => errorHttp(400, MENSAJE_THINKING),
+      () => errorHttp(404),
+      () => interaccion("{}"),
+    );
+    vi.stubGlobal("fetch", fetchFalso);
+    expect(await llamarGemini(prompt)).toEqual({ ok: true, texto: "{}" });
+    expect(cuerpoEnviado(fetchFalso, 2).model).toBe("modelo-respaldo");
+    expect(cuerpoEnviado(fetchFalso, 2).generation_config).toEqual(CONFIG_GENERACION);
+  });
+
+  it("límite: un 400 sin «thinking» y sin esquema no se repite", async () => {
+    const fetchFalso = fetchConRespuestas(() => errorHttp(400, "Bad request"));
+    vi.stubGlobal("fetch", fetchFalso);
+    expect(await llamarGemini(prompt)).toEqual({ ok: false, motivo: "error" });
+    expect(fetchFalso).toHaveBeenCalledTimes(1);
   });
 });
 
