@@ -323,7 +323,7 @@ function Editor({
                       </label>
                       {motivo && (
                         <p id={idMotivo} className="eleccion-motivo">
-                          Por qué lo propone la IA: {motivo}
+                          Por qué se propone: {motivo}
                         </p>
                       )}
                     </div>
@@ -361,7 +361,7 @@ function Editor({
                             <span>{titulo}</span>
                             {motivo && (
                               <span className="eleccion-motivo">
-                                Por qué lo propone la IA: {motivo}
+                                Por qué se propone: {motivo}
                               </span>
                             )}
                           </span>

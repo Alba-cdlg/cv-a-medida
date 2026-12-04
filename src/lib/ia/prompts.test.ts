@@ -10,6 +10,7 @@ import {
   FORMATO_ADAPTAR_OFERTA,
   INSTRUCCION_ADAPTAR_PERFIL,
   INSTRUCCION_NIVELES,
+  INSTRUCCION_ORDEN_APTITUDES,
   INSTRUCCION_SELECCION,
   promptAdaptarOferta,
 } from "./prompts";
@@ -166,6 +167,34 @@ describe("promptAdaptarOferta", () => {
     expect(INSTRUCCION_SELECCION).toMatch(/solo puede citar datos que aparezcan en ese elemento y en <oferta>/);
     expect(prompt.sistema).toContain('"e": [{"id": "id del elemento", "m": "motivo"}');
     expect(prompt.sistema).toMatch(/ordenados del más al menos relevante/);
+  });
+
+  it("regla prioritaria: incluir siempre lo que la oferta nombra expresamente (C2.6b)", () => {
+    const prompt = promptAdaptarOferta(datos, "Se valoran prototipos en Figma.");
+    expect(prompt.sistema).toContain(INSTRUCCION_SELECCION);
+    expect(INSTRUCCION_SELECCION).toMatch(/Regla prioritaria: incluye siempre cualquier elemento/);
+    expect(INSTRUCCION_SELECCION).toMatch(/también cursos y aptitudes/);
+    expect(INSTRUCCION_SELECCION).toMatch(/herramienta, tecnología, técnica, área o competencia/);
+    expect(INSTRUCCION_SELECCION).toContain("«Diseño de interfaces con Figma»");
+    expect(INSTRUCCION_SELECCION).toContain("«herramientas de IA»");
+    // Se mantiene la exclusión de lo que no tiene relación...
+    expect(INSTRUCCION_SELECCION).toMatch(/No incluyas por defecto elementos sin relación/);
+    // ...y el «ante la duda» ya no anula la regla prioritaria.
+    expect(INSTRUCCION_SELECCION).toMatch(/ante la duda sobre un elemento que no coincide con nada/);
+    expect(INSTRUCCION_SELECCION).toMatch(/nunca anula la regla prioritaria/);
+    expect(INSTRUCCION_SELECCION).not.toMatch(/ante la duda, no lo incluyas/);
+  });
+
+  it("pide las aptitudes técnicas relacionadas primero y los idiomas al final (C2.6b)", () => {
+    const prompt = promptAdaptarOferta(datos, "Buscamos desarrolladora React.");
+    expect(prompt.sistema).toContain(INSTRUCCION_ORDEN_APTITUDES);
+    expect(INSTRUCCION_ORDEN_APTITUDES).toMatch(/primero las aptitudes técnicas relacionadas con la oferta/);
+    expect(INSTRUCCION_ORDEN_APTITUDES).toMatch(/idiomas al final/);
+    // Va dentro del paso 4 (elegir elementos), detrás del criterio de selección.
+    expect(prompt.sistema.indexOf(INSTRUCCION_ORDEN_APTITUDES)).toBeGreaterThan(
+      prompt.sistema.indexOf(INSTRUCCION_SELECCION),
+    );
+    expect(prompt.sistema.indexOf(INSTRUCCION_ORDEN_APTITUDES)).toBeLessThan(prompt.sistema.indexOf("5) "));
   });
 
   it("manda un esquema mínimo con nombres cortos, todo obligatorio y sin límites ni enums (C2.5)", () => {

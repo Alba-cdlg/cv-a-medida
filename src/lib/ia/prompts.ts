@@ -140,18 +140,34 @@ export const INSTRUCCION_NIVELES =
 /**
  * C2.4: criterio estable para elegir elementos. Solo los claramente relevantes, no «cuantos
  * más mejor», y cada uno con un motivo que solo cite datos del elemento y de la oferta.
+ * C2.6b: regla prioritaria: siempre se incluye lo que coincide con algo que la oferta nombra
+ * expresamente (aunque sea un curso o una aptitud); el «ante la duda» no anula esa regla.
  */
 export const INSTRUCCION_SELECCION =
   "Criterio para elegir elementos (aplícalo siempre igual): incluye solo los elementos " +
   "claramente relevantes para el puesto, es decir, los que tienen relación directa con los " +
-  "requisitos, las funciones, las tecnologías o herramientas o el sector de la oferta. No " +
-  "incluyas por defecto elementos sin esa relación (por ejemplo, experiencia en otro sector o " +
-  "formación sin relación con el puesto), salvo que la oferta los pida expresamente. No se " +
-  "trata de incluir cuantos más mejor: ante la duda, no lo incluyas. Para cada elemento " +
+  "requisitos, las funciones, las tecnologías o herramientas o el sector de la oferta. " +
+  "Regla prioritaria: incluye siempre cualquier elemento (también cursos y aptitudes) que " +
+  "coincida con algo que la oferta nombra expresamente: una herramienta, tecnología, técnica, " +
+  "área o competencia. Por ejemplo, si la oferta pide «prototipos en Figma» y un curso es " +
+  "«Diseño de interfaces con Figma», inclúyelo; si la oferta pide «herramientas de IA» y un " +
+  "elemento trata de IA aplicada, inclúyelo. No incluyas por defecto elementos sin relación " +
+  "(por ejemplo, experiencia en otro sector o formación sin relación con el puesto), salvo " +
+  "que la oferta los pida expresamente. No se trata de incluir cuantos más mejor: ante la " +
+  "duda sobre un elemento que no coincide con nada de lo que nombra la oferta, no lo incluyas " +
+  "(esta duda nunca anula la regla prioritaria). Para cada elemento " +
   "incluido escribe un motivo: una frase breve (máximo " +
   `${LONGITUD_MAXIMA_MOTIVO} caracteres) que explique qué relación tiene con la oferta. El ` +
   "motivo solo puede citar datos que aparezcan en ese elemento y en <oferta>; no inventes " +
   "nada.";
+
+/**
+ * C2.6b: orden de las aptitudes dentro de la lista de elementos. La app lo vuelve a aplicar
+ * al validar (`ordenarAptitudes` en `respuestas.ts`), por si la IA no lo respeta.
+ */
+export const INSTRUCCION_ORDEN_APTITUDES =
+  "Orden de las aptitudes: entre los elementos de tipo \"aptitud\", pon primero las aptitudes " +
+  "técnicas relacionadas con la oferta y deja los idiomas al final.";
 
 /**
  * C2.6a: titular y resumen deben adaptarse de verdad a la oferta (antes la IA copiaba los
@@ -222,6 +238,7 @@ export function promptAdaptarOferta(
       `   ${INSTRUCCION_ADAPTAR_PERFIL}`,
       "4) Elige los elementos de la trayectoria relevantes para la oferta, por su id, ordenados del más al menos relevante, y para cada uno indica el motivo. No incluyas ids que no estén en <datos_persona>.",
       `   ${INSTRUCCION_SELECCION}`,
+      `   ${INSTRUCCION_ORDEN_APTITUDES}`,
       "5) Haz una lista de palabras clave de la oferta (tecnologías, herramientas, idiomas, titulaciones o competencias) que NO aparecen en <datos_persona>, escritas tal como aparecen en la oferta. Es solo información para la persona: no las uses en el nombre, el titular, el resumen ni en ningún otro campo. Si no falta ninguna, deja la lista vacía.",
       `   ${INSTRUCCION_NIVELES}`,
     ].join("\n"),
