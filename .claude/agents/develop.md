@@ -24,8 +24,8 @@ idioma original.
 - React 19: formularios con Server Actions + `useActionState`.
 - Supabase con `@supabase/ssr`. Cliente de servidor: `obtenerSesion()` en
   `src/lib/supabase/server.ts`. No crees cliente de navegador salvo que la tarea lo exija.
-- IA: API de Gemini con el SDK oficial `@google/genai` (instálalo cuando llegue la primera
-  tarea de IA). Modelo y clave se leen de `GEMINI_MODEL` y `GEMINI_API_KEY`.
+- IA: API de Gemini (Interactions) por REST con `fetch` desde `src/lib/ia/cliente.ts`, sin
+  SDK. Variables: `GEMINI_API_KEY`, `GEMINI_MODEL` y, opcional, `GEMINI_MODEL_RESPALDO`.
 - Estilos: CSS plano en `src/app/globals.css` con las variables que ya existen.
   Sin librerías de UI.
 - PDF: hoja de estilos de impresión (`@media print`) y el diálogo de imprimir del navegador
@@ -43,11 +43,14 @@ src/
     tipos.ts           tipos de filas de la base de datos
     supabase/          clientes y variables de entorno de Supabase
     ia/
-      env.ts           lectura de GEMINI_API_KEY y GEMINI_MODEL (único sitio)
-      cliente.ts       llamada a Gemini (único sitio que usa el SDK)
+      env.ts           lectura de GEMINI_API_KEY, GEMINI_MODEL y GEMINI_MODEL_RESPALDO (único sitio)
+      cliente.ts       llamada a Gemini (único sitio que llama a la API, con `fetch`; `server-only`)
+      servicio.ts      flujo completo: límite → clave → uso → llamada → validación
       prompts.ts       construcción de prompts (funciones puras + tests)
       respuestas.ts    validación de lo que devuelve la IA (funciones puras + tests)
       limite.ts        límite diario de usos por persona
+      registro.ts      logs con prefijo [IA]
+      errores.ts       mensajes de error para la persona
   middleware.ts        sesión y rutas privadas
 supabase/schema.sql    tablas, índices y políticas RLS
 supabase/demo.sql      datos inventados para el usuario de prueba

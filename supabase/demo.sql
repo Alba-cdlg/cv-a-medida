@@ -1,4 +1,4 @@
--- CV a Medida · datos de demostración (todos inventados) para la cuenta demo@cvamedida.app
+-- CV a Medida · datos de demostración para la cuenta demo@cvamedida.app (todos inventados, salvo el enlace al repositorio de este proyecto)
 --
 -- Cómo usarlo: Supabase › SQL Editor › New query › pega el archivo entero › Run.
 --   · Ejecuta antes `supabase/schema.sql` (las tablas tienen que existir).
