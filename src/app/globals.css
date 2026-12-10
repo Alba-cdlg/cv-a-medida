@@ -282,6 +282,11 @@ mark {
   margin-bottom: 1.25rem;
 }
 
+/* El primer título de una ficha no arrastra el margen superior de los h2 de página. */
+.tarjeta > :first-child {
+  margin-top: 0;
+}
+
 details.tarjeta summary {
   cursor: pointer;
   font-weight: 600;
@@ -432,11 +437,39 @@ textarea {
 
 .accesos h2 {
   margin: 0 0 0.5rem;
+  line-height: 1.2;
 }
 
 .accesos p {
   margin: 0 0 0.75rem;
   color: var(--tinta-suave);
+}
+
+/* Contador de la ficha: número grande en tinta, como apuntado a mano en el cuaderno. */
+.accesos .cifra {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 0.4rem;
+  margin: 0 0 0.5rem;
+  color: var(--tinta);
+}
+
+.cifra-numero {
+  font-family: var(--serif);
+  font-size: 2.6rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.cifra-etiqueta {
+  font-size: 0.95rem;
+}
+
+/* El aviso de error conserva su color dentro de la ficha (gana a `.accesos p`). */
+.accesos .aviso-error {
+  color: var(--error);
 }
 
 /* Trayectoria (elementos) */

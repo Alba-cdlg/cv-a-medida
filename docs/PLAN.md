@@ -290,7 +290,7 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
     *Acepta si:* las pestañas de la UI1 siguen igual de funcionales (activa, `aria-current`,
     desplazamiento a 375 px); contrastes de texto ≥ 4,5:1 y de bordes de pestaña ≥ 3:1; foco
     visible; la impresión del CV no cambia (ni el CSS de `@media print` ni `VistaCv`).
-  - [ ] **UI2b. Panel con contadores reales.** El panel muestra cuántos elementos, versiones
+  - [x] **UI2b. Panel con contadores reales.** El panel muestra cuántos elementos, versiones
     y candidaturas tiene la cuenta, leídos de Supabase con la sesión (RLS), con estado vacío
     que explique qué hacer y aviso si falla la carga.
     *Acepta si:* los números son los de la cuenta; con 0 se explica el primer paso; hay tests
