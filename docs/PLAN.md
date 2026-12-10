@@ -280,6 +280,33 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
   *Acepta si:* mantiene las pestañas de la UI1, cumple las DIRECTRICES de accesibilidad y
   contraste, los contadores del panel muestran datos reales de la cuenta y la impresión del
   CV no cambia.
+  Partida en subtareas (la persona pidió además las notas de Testing de la UI1, etiquetas
+  reutilizadas al importar y la nota de Testing de la D1):
+  - [x] **UI2a. Estilo de cuaderno y pestañas.** Títulos de página con el subrayado de
+    rotulador amarillo de la portada; tarjetas y bloques como fichas de papel con borde fino,
+    sin degradados ni sombras difusas. Notas de la UI1: la barra de desplazamiento horizontal
+    de las pestañas no debe quedar entre las pestañas y la raya (Windows, barras siempre
+    visibles) y el borde de las pestañas de detrás debe verse (≥ 3:1 frente al fondo).
+    *Acepta si:* las pestañas de la UI1 siguen igual de funcionales (activa, `aria-current`,
+    desplazamiento a 375 px); contrastes de texto ≥ 4,5:1 y de bordes de pestaña ≥ 3:1; foco
+    visible; la impresión del CV no cambia (ni el CSS de `@media print` ni `VistaCv`).
+  - [ ] **UI2b. Panel con contadores reales.** El panel muestra cuántos elementos, versiones
+    y candidaturas tiene la cuenta, leídos de Supabase con la sesión (RLS), con estado vacío
+    que explique qué hacer y aviso si falla la carga.
+    *Acepta si:* los números son los de la cuenta; con 0 se explica el primer paso; hay tests
+    de la lógica que no dependa de Supabase.
+  - [ ] **UI2c. Etiquetas reutilizadas al importar.** En «Importar desde un CV», las etiquetas
+    sugeridas reutilizan las que ya tiene la persona cuando significan lo mismo (por ejemplo,
+    «Web» en lugar de «Desarrollo Web» o «DAW»): se pasan sus etiquetas a la IA con la
+    instrucción de reutilizarlas y, además, una normalización en el servidor que cambia una
+    sugerida por la existente si solo difiere en mayúsculas, tildes o espacios.
+    *Acepta si:* el prompt incluye las etiquetas existentes (sin datos de contacto) y la
+    instrucción; la normalización tiene tests; no se inventan etiquetas nuevas por el cambio.
+  - [ ] **UI2d. Candidaturas desde la vista de una versión.** En `/versiones/[id]` se ve una
+    línea con las candidaturas que usan esa versión (empresa y puesto, con enlace a cada una)
+    o un texto si no la usa ninguna. No sale al imprimir.
+    *Acepta si:* la línea muestra solo candidaturas propias vinculadas a esa versión; lleva
+    `no-imprimir` y la impresión del CV no cambia.
 
 ## Bloque E · Entrega
 
