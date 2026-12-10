@@ -272,7 +272,7 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
 
 ## Identidad visual
 
-- [ ] **UI2. Identidad visual.** (Pedido por la persona.) Que la app no parezca una
+- [x] **UI2. Identidad visual.** (Pedido por la persona.) Que la app no parezca una
   plantilla genérica, con la idea de «cuaderno de búsqueda de empleo»: el subrayado de
   rotulador amarillo de la portada en los títulos, tarjetas como fichas de papel con borde
   fino (sin degradados ni sombras difusas) y un panel con contadores reales (elementos,
@@ -302,7 +302,7 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
     sugerida por la existente si solo difiere en mayúsculas, tildes o espacios.
     *Acepta si:* el prompt incluye las etiquetas existentes (sin datos de contacto) y la
     instrucción; la normalización tiene tests; no se inventan etiquetas nuevas por el cambio.
-  - [ ] **UI2d. Candidaturas desde la vista de una versión.** En `/versiones/[id]` se ve una
+  - [x] **UI2d. Candidaturas desde la vista de una versión.** En `/versiones/[id]` se ve una
     línea con las candidaturas que usan esa versión (empresa y puesto, con enlace a cada una)
     o un texto si no la usa ninguna. No sale al imprimir.
     *Acepta si:* la línea muestra solo candidaturas propias vinculadas a esa versión; lleva

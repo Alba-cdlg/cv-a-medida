@@ -4,8 +4,9 @@ import { redirect } from "next/navigation";
 import { BotonImprimir } from "@/components/BotonImprimir";
 import { VistaCv } from "@/components/VistaCv";
 import { obtenerSesion } from "@/lib/supabase/server";
+import { lineaCandidaturasVersion } from "@/lib/candidaturas";
 import { NOMBRES_PLANTILLA } from "@/lib/versiones";
-import { cargarCv } from "./cargar";
+import { cargarCandidaturasDeVersion, cargarCv } from "./cargar";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -24,6 +25,9 @@ export default async function PaginaVersion({ params }: Params) {
 
   const { id } = await params;
   const datos = await cargarCv(id);
+  const linea = datos.ok
+    ? lineaCandidaturasVersion(await cargarCandidaturasDeVersion(datos.version.id))
+    : null;
 
   return (
     <section>
@@ -43,6 +47,30 @@ export default async function PaginaVersion({ params }: Params) {
                 En el diálogo de imprimir, elige «Guardar como PDF» como destino.
               </p>
             </div>
+            {linea?.tipo === "error" && (
+              <p role="alert" className="aviso aviso-error no-imprimir">
+                {linea.texto}
+              </p>
+            )}
+            {linea?.tipo === "vacia" && (
+              <p className="candidaturas-version vacio no-imprimir">
+                {linea.texto} Cuando la envíes, apúntala en{" "}
+                <Link href="/candidaturas">Candidaturas</Link> y elígela allí.
+              </p>
+            )}
+            {linea?.tipo === "lista" && (
+              <div className="candidaturas-version no-imprimir">
+                <p id="candidaturas-version-titulo">{linea.texto}</p>
+                <ul aria-labelledby="candidaturas-version-titulo">
+                  {linea.enlaces.map((e) => (
+                    <li key={e.href}>
+                      <Link href={e.href}>{e.texto}</Link>
+                      {e.estado && <span className="ayuda-campo"> ({e.estado})</span>}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <p>
               <Link href={`/versiones/${datos.version.id}/borrar`} className="peligro">
                 Borrar esta versión

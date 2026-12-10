@@ -803,6 +803,33 @@ textarea {
   margin-bottom: 1rem;
 }
 
+/* Línea «Usada en…» de la vista de una versión: una ficha de papel estrecha, fuera del CV. */
+.candidaturas-version {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.85rem;
+  background: var(--ficha);
+  border: 1px solid var(--ficha-borde);
+  border-radius: var(--radio);
+  overflow-wrap: anywhere;
+}
+
+.barra-cv div.candidaturas-version p {
+  margin: 0;
+}
+
+.candidaturas-version ul {
+  list-style: none;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+}
+
+.candidaturas-version .ayuda-campo {
+  display: inline;
+}
+
 /* La hoja: ancho de un A4 en pantalla; el texto usa `em` para escalar al imprimir. */
 .cv {
   --cv-acento: var(--acento);
