@@ -6,8 +6,23 @@ App web para quien busca empleo: guardas toda tu experiencia, formación, cursos
 aptitudes; generas versiones del CV (por etiquetas o adaptadas a una oferta con IA) y las
 descargas en PDF; y llevas el registro de tus candidaturas.
 
-- **App:** _https://TU-PROYECTO.vercel.app_ ← (dirección de producción)
-- **Usuario de prueba:** _correo@ejemplo.com_ / _contraseña_ ← (con datos inventados)
+- **App:** https://cv-a-medida.vercel.app
+- **Usuario de prueba:** `demo@cvamedida.app` (la contraseña se facilita en la entrega). La
+  cuenta tiene datos inventados: perfil, 17 elementos, dos versiones del CV y cuatro
+  candidaturas.
+
+## Qué se puede hacer
+
+- **Mi información:** perfil y trayectoria (experiencia, formación, cursos, proyectos,
+  aptitudes, idiomas incluidos) con etiquetas, filtro, edición y borrado. También se puede
+  importar un CV pegado: la IA propone los elementos y tú marcas cuáles guardar.
+- **Versiones del CV:** por etiquetas o adaptadas a una oferta con IA (nombre, titular,
+  resumen, elementos con el motivo de cada uno y palabras clave que faltan). Tres plantillas
+  (clásica, moderna y ATS) y descarga en PDF con el diálogo de imprimir del navegador.
+- **Candidaturas:** empresa, puesto, fecha, estado, versión del CV usada y notas, con
+  contador por estado que sirve de filtro.
+- **Panel** con contadores reales de elementos, versiones y candidaturas.
+- **Límite de la IA:** 10 usos diarios por persona; al llegar, se avisa y no se llama a la IA.
 
 ## Stack
 
@@ -29,6 +44,34 @@ Persona ──► Orquestador ──tarea──► Develop ──entrega──�
 ```
 
 El historial real del equipo está en [`docs/REGISTRO.md`](./docs/REGISTRO.md).
+
+### Cómo ha trabajado el equipo
+
+Resumen de [`docs/REGISTRO.md`](./docs/REGISTRO.md) hasta la revisión final (E2), sin contar
+este README:
+
+- **35 tareas** cerradas con `APROBADO` de Testing, en **45 rondas** Develop ↔ Testing.
+- **29 tareas** salieron a la primera. **6** necesitaron más de una ronda: la C2.6b (4
+  rondas), la C2.2 y la C2.7 (3), y la C2.3, la C3 y la E2 (2). Ninguna llegó al máximo de 5.
+- Muchas tareas nacieron al probar la app de verdad: errores de Gemini (404, 503, «too many
+  states»), funciones cortadas por tiempo en Vercel o el CV impreso con fecha y URL.
+
+Ejemplos de fallos que encontró Testing:
+
+- **C2.2:** el filtro de idiomas daba por cubiertas palabras clave que faltaban, porque
+  tomaba el nivel de otro idioma, de una meta («preparando el C1») o del campo siguiente
+  («Profesora de inglés» + «B1 y B2…»).
+- **C2.3:** tras guardar dos elementos seguidos, el campo se vaciaba pero la vista previa
+  seguía mostrando las etiquetas anteriores.
+- **C2.6b:** con ofertas realistas, la red de seguridad añadía elementos sin relación por
+  palabras de «Ofrecemos», de las cláusulas de protección de datos o por mayúsculas de
+  posición («Funciones:», «Calle»).
+- **C2.7:** el recorte de «Ofrecemos» se comía requisitos reales y dejaba pasar beneficios
+  que parecían encabezados («Puesto estable»).
+- **C3:** al quitar teléfonos antes de enviar el CV a la IA, se borraban rangos de fechas
+  como «09.2018-06.2020».
+- **E2:** en la revisión de todo el proyecto, `npm audit` daba una vulnerabilidad baja y las
+  normas de Develop describían un SDK de Gemini que no se usa.
 
 ## Puesta en marcha
 
@@ -75,3 +118,32 @@ npm run check                # lint + tipos + tests + build
 2. Vercel › **Add New › Project** › importa el repo › añade las variables de `.env.example` › **Deploy**.
 3. **Settings › Deployment Protection** › desactiva **Vercel Authentication**.
 4. Abre la dirección de **producción** en una ventana de incógnito.
+
+## Siguientes mejoras
+
+Notas que Testing dejó anotadas como no bloqueantes y que siguen pendientes:
+
+- **Límite de la IA:** el 10 está repetido en `src/lib/ia/limite.ts` y en `schema.sql`, y dos
+  peticiones a la vez podrían dejar pasar un uso de más.
+- **Modelos de respaldo:** una respuesta 2xx que no es válida no pasa al siguiente modelo.
+- **Ofertas:** «Requisitos del candidato» o «Perfil buscado» sin «:» después de «Ofrecemos»
+  no cierran el recorte; niveles con palabras («inglés avanzado») o en otra línea
+  («Inglés:» y «C1» debajo) solo los resuelve el prompt; «CV» en el título de un elemento
+  casi siempre cuenta como coincidencia.
+- **Importar un CV:** cifras largas («120.000.000 €») o un ISBN se tapan como si fueran un
+  teléfono; los sinónimos de etiquetas («DAW» → «Web») solo los resuelve el prompt.
+- **Seguridad del prompt:** `encerrar` (`src/lib/ia/prompts.ts`) solo quita el cierre exacto
+  en minúsculas; se podría quitar sin distinguir mayúsculas.
+- **Accesibilidad:** tras guardar una propuesta de la IA el foco cae al `<body>` y sigue
+  visible el aviso «La IA ha preparado una propuesta…»; el aviso «Elemento borrado» puede no
+  anunciarse.
+- **Detalles de navegación:** en la confirmación de borrar una versión, «No, volver sin
+  borrar» lleva a `/versiones` aunque se llegue desde la vista; con un `?etiqueta=` que no
+  existe el filtro muestra «Todas las etiquetas».
+- **Registros:** el `message` de Supabase que va al log de la IA podría incluir el `user_id`
+  en casos raros.
+- **Tests:** faltan casos inválidos en `hoyEnEspana`, `contarCandidaturas` y
+  `valoresFormularioCandidatura`; el patrón de Vitest no incluye `*.test.tsx`.
+- **Pruebas manuales:** la impresión solo se ha comprobado en Chrome (falta Safari y
+  Firefox) y la RLS de los datos de demostración no se ha probado desde la app con otra
+  cuenta.
