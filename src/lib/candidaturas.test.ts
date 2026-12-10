@@ -6,6 +6,7 @@ import {
   filtrarPorEstado,
   formatearDia,
   hoyEnEspana,
+  lineaCandidaturasVersion,
   nombreVersion,
   valoresFormularioCandidatura,
 } from "./candidaturas";
@@ -123,4 +124,47 @@ describe("nombreVersion", () => {
   it("sin versión vinculada devuelve null", () => expect(nombreVersion(null, versiones)).toBeNull());
   it("si la versión ya no está en la lista devuelve null", () =>
     expect(nombreVersion("z", versiones)).toBeNull());
+});
+
+describe("lineaCandidaturasVersion", () => {
+  it("lista las candidaturas con empresa, puesto, estado y enlace", () =>
+    expect(
+      lineaCandidaturasVersion([
+        { id: "a1", empresa: "Acme", puesto: "Frontend", estado: "enviada" },
+        { id: "b2", empresa: "Beta", puesto: "Full stack", estado: "entrevista" },
+      ]),
+    ).toEqual({
+      tipo: "lista",
+      texto: "Usada en 2 candidaturas:",
+      enlaces: [
+        { href: "/candidaturas/a1", texto: "Acme · Frontend", estado: "Enviada" },
+        { href: "/candidaturas/b2", texto: "Beta · Full stack", estado: "Entrevista" },
+      ],
+    }));
+
+  it("con una sola candidatura usa el singular", () => {
+    const linea = lineaCandidaturasVersion([
+      { id: "a1", empresa: "Acme", puesto: "Frontend", estado: "pendiente" },
+    ]);
+    expect(linea.texto).toBe("Usada en 1 candidatura:");
+  });
+
+  it("sin candidaturas devuelve el texto de estado vacío", () =>
+    expect(lineaCandidaturasVersion([])).toEqual({
+      tipo: "vacia",
+      texto: "Aún no has usado esta versión en ninguna candidatura.",
+    }));
+
+  it("si no se han podido cargar devuelve un aviso, no el estado vacío", () => {
+    const linea = lineaCandidaturasVersion(null);
+    expect(linea.tipo).toBe("error");
+    expect(linea.texto).toMatch(/No hemos podido cargar/);
+  });
+
+  it("con un estado desconocido no rompe y deja el estado vacío", () => {
+    const linea = lineaCandidaturasVersion([
+      { id: "x", empresa: "Acme", puesto: "Dev", estado: "otro" as EstadoCandidatura },
+    ]);
+    expect(linea.tipo === "lista" && linea.enlaces[0].estado).toBe("");
+  });
 });

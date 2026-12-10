@@ -94,3 +94,44 @@ export function nombreVersion(
   if (versionId === null) return null;
   return versiones.find((v) => v.id === versionId)?.nombre ?? null;
 }
+
+/** Candidatura tal como se enseña en la vista de una versión. */
+export type CandidaturaDeVersion = Pick<Candidatura, "id" | "empresa" | "puesto" | "estado">;
+
+/** Línea de candidaturas de la vista de una versión, lista para pintar. */
+export type LineaCandidaturasVersion =
+  | { tipo: "error"; texto: string }
+  | { tipo: "vacia"; texto: string }
+  | {
+      tipo: "lista";
+      texto: string;
+      enlaces: { href: string; texto: string; estado: string }[];
+    };
+
+/**
+ * Construye la línea «Usada en…» de la vista de una versión. Recibe las candidaturas propias
+ * vinculadas a la versión, o `null` si no se han podido cargar (aviso, no estado vacío).
+ */
+export function lineaCandidaturasVersion(
+  candidaturas: CandidaturaDeVersion[] | null,
+): LineaCandidaturasVersion {
+  if (candidaturas === null) {
+    return {
+      tipo: "error",
+      texto:
+        "No hemos podido cargar las candidaturas que usan esta versión. Recarga la página en un momento.",
+    };
+  }
+  if (candidaturas.length === 0) {
+    return { tipo: "vacia", texto: "Aún no has usado esta versión en ninguna candidatura." };
+  }
+  return {
+    tipo: "lista",
+    texto: `Usada en ${contarCandidaturas(candidaturas.length)}:`,
+    enlaces: candidaturas.map((c) => ({
+      href: `/candidaturas/${c.id}`,
+      texto: `${c.empresa} · ${c.puesto}`,
+      estado: NOMBRES_ESTADO[c.estado] ?? "",
+    })),
+  };
+}
