@@ -644,3 +644,131 @@ export function validarImportacion(entrada: EntradaImportacion): Resultado<Datos
     };
   return { ok: true, datos: { elementos, perfil } };
 }
+
+// ---------------------------------------------------------------------------
+// Candidaturas (tabla `candidaturas`)
+// ---------------------------------------------------------------------------
+
+/** Estados de una candidatura, en orden. Iguales al `check` de `candidaturas.estado`. */
+export const ESTADOS_CANDIDATURA = [
+  "pendiente",
+  "enviada",
+  "entrevista",
+  "oferta",
+  "descartada",
+] as const;
+export type EstadoCandidatura = (typeof ESTADOS_CANDIDATURA)[number];
+
+/** Límites de las candidaturas. Iguales a los `check` de la tabla `candidaturas` en schema.sql. */
+export const LIMITES_CANDIDATURA = {
+  empresa: 150,
+  puesto: 150,
+  enlace: 300,
+  notas: 2000,
+  anioMinimo: 1900,
+  anioMaximo: 2100,
+} as const;
+
+/** Datos de una candidatura ya validados. `fecha` es `AAAA-MM-DD`; opcionales vacíos = null. */
+export type DatosCandidatura = {
+  empresa: string;
+  puesto: string;
+  enlace: string | null;
+  fecha: string;
+  estado: EstadoCandidatura;
+  version_id: string | null;
+  notas: string | null;
+};
+
+export type EntradaCandidatura = Partial<Record<keyof DatosCandidatura, unknown>>;
+
+export function esEstadoCandidatura(valor: unknown): valor is EstadoCandidatura {
+  return typeof valor === "string" && (ESTADOS_CANDIDATURA as readonly string[]).includes(valor);
+}
+
+/**
+ * Comprueba un día escrito como `AAAA-MM-DD` (lo que envía `<input type="date">`): que exista
+ * de verdad (nada de 30 de febrero) y que esté entre los años de LIMITES_CANDIDATURA.
+ * Devuelve la fecha tal cual o `null` si no es válida.
+ */
+export function parsearDia(valor: string): string | null {
+  const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(valor);
+  if (!partes) return null;
+  const anio = Number(partes[1]);
+  const mes = Number(partes[2]);
+  const dia = Number(partes[3]);
+  if (anio < LIMITES_CANDIDATURA.anioMinimo || anio > LIMITES_CANDIDATURA.anioMaximo) return null;
+  const fecha = new Date(Date.UTC(anio, mes - 1, dia));
+  if (fecha.getUTCMonth() !== mes - 1 || fecha.getUTCDate() !== dia) return null;
+  return valor;
+}
+
+export function validarCandidatura(entrada: EntradaCandidatura): Resultado<DatosCandidatura> {
+  const errores: Errores = {};
+  const opcional = (v: string) => (v === "" ? null : v);
+
+  const empresa = texto(entrada.empresa);
+  if (empresa === "") errores.empresa = "Escribe el nombre de la empresa.";
+  else if (longitud(empresa) > LIMITES_CANDIDATURA.empresa)
+    errores.empresa = `La empresa no puede pasar de ${LIMITES_CANDIDATURA.empresa} caracteres.`;
+
+  const puesto = texto(entrada.puesto);
+  if (puesto === "") errores.puesto = "Escribe el puesto.";
+  else if (longitud(puesto) > LIMITES_CANDIDATURA.puesto)
+    errores.puesto = `El puesto no puede pasar de ${LIMITES_CANDIDATURA.puesto} caracteres.`;
+
+  let enlace: string | null = null;
+  const enlaceTexto = texto(entrada.enlace);
+  if (enlaceTexto !== "") {
+    enlace = normalizarEnlace(enlaceTexto);
+    if (enlace === null)
+      errores.enlace = "Escribe una dirección web válida, por ejemplo https://ejemplo.com/oferta.";
+    else if (longitud(enlace) > LIMITES_CANDIDATURA.enlace)
+      errores.enlace = `El enlace no puede pasar de ${LIMITES_CANDIDATURA.enlace} caracteres.`;
+  }
+
+  const fechaTexto = texto(entrada.fecha);
+  const fecha = fechaTexto === "" ? null : parsearDia(fechaTexto);
+  if (fechaTexto === "") errores.fecha = "Escribe la fecha de la candidatura.";
+  else if (fecha === null)
+    errores.fecha = `Escribe una fecha válida como AAAA-MM-DD (por ejemplo 2026-03-15), entre ${LIMITES_CANDIDATURA.anioMinimo} y ${LIMITES_CANDIDATURA.anioMaximo}.`;
+
+  const estado = texto(entrada.estado);
+  if (!esEstadoCandidatura(estado)) errores.estado = "Elige un estado de la lista.";
+
+  // Versión opcional: vacío = sin versión. Que sea de la persona lo comprueba la acción
+  // (y la política de schema.sql).
+  const versionTexto = texto(entrada.version_id);
+  if (versionTexto !== "" && !esUuid(versionTexto))
+    errores.version_id = "Elige una versión de la lista.";
+
+  const notas = texto(entrada.notas);
+  if (longitud(notas) > LIMITES_CANDIDATURA.notas)
+    errores.notas = `Las notas no pueden pasar de ${LIMITES_CANDIDATURA.notas} caracteres.`;
+
+  if (Object.keys(errores).length > 0 || !esEstadoCandidatura(estado) || fecha === null)
+    return { ok: false, errores };
+  return {
+    ok: true,
+    datos: {
+      empresa,
+      puesto,
+      enlace,
+      fecha,
+      estado,
+      version_id: versionTexto === "" ? null : versionTexto.toLowerCase(),
+      notas: opcional(notas),
+    },
+  };
+}
+
+/**
+ * Lee el estado del filtro del listado (parámetro `?estado=` de la URL). Acepta el valor tal
+ * cual llega de `searchParams` (de una lista usa el primero). Devuelve el estado o `null` si
+ * no hay filtro válido.
+ */
+export function validarFiltroEstado(valor: unknown): EstadoCandidatura | null {
+  const bruto = Array.isArray(valor) ? valor[0] : valor;
+  const estado = texto(bruto);
+  return esEstadoCandidatura(estado) ? estado : null;
+}

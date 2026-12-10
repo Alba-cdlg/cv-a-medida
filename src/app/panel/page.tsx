@@ -28,6 +28,13 @@ export default async function Panel() {
             Ver mis versiones
           </Link>
         </article>
+        <article className="tarjeta">
+          <h2>Candidaturas</h2>
+          <p>Apunta a qué empresas te presentas, en qué estado está cada una y qué CV enviaste.</p>
+          <Link href="/candidaturas" className="boton boton-pequeno">
+            Ver mis candidaturas
+          </Link>
+        </article>
       </div>
     </section>
   );

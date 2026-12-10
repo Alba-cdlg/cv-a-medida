@@ -3,7 +3,7 @@
 
 import type { PropuestaVersion } from "@/lib/ia/respuestas";
 import type { RevisionImportacion } from "@/lib/importar";
-import type { Plantilla, TipoElemento } from "@/lib/validation";
+import type { EstadoCandidatura, Plantilla, TipoElemento } from "@/lib/validation";
 
 /** Estado que devuelven las Server Actions de formularios. */
 export type EstadoFormulario = {
@@ -63,6 +63,24 @@ export type Version = {
   titular: string | null;
   resumen: string | null;
   elementos: string[];
+  creado_en: string;
+  actualizado_en: string;
+};
+
+/**
+ * Fila de la tabla `candidaturas`. `fecha` es `AAAA-MM-DD`. `version_id` es la versión del CV
+ * usada (de la misma persona) o null si no hay o se ha borrado. Opcionales vacíos = null.
+ */
+export type Candidatura = {
+  id: string;
+  user_id: string;
+  empresa: string;
+  puesto: string;
+  enlace: string | null;
+  fecha: string;
+  estado: EstadoCandidatura;
+  version_id: string | null;
+  notas: string | null;
   creado_en: string;
   actualizado_en: string;
 };

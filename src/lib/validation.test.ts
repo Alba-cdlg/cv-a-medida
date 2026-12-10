@@ -1,22 +1,28 @@
 import { describe, expect, it } from "vitest";
 import {
+  ESTADOS_CANDIDATURA,
+  LIMITES_CANDIDATURA,
   LIMITES_ELEMENTO,
   LIMITES_IMPORTACION,
   LIMITES_OFERTA,
   LIMITES_TEXTO_CV,
   LIMITES_PERFIL,
   LIMITES_VERSION,
+  esEstadoCandidatura,
   esPlantilla,
   esTipoElemento,
   esUuid,
   longitud,
   normalizarEnlace,
+  parsearDia,
   parsearEtiquetas,
   parsearMes,
   pareceVariasEtiquetas,
   texto,
   validarAcceso,
+  validarCandidatura,
   validarElemento,
+  validarFiltroEstado,
   validarFiltroEtiqueta,
   validarImportacion,
   validarOferta,
@@ -760,5 +766,130 @@ describe("validarImportacion", () => {
       ok: true,
       datos: { elementos: [], perfil: { nombre: "Ana" } },
     });
+  });
+});
+
+describe("esEstadoCandidatura", () => {
+  it("acepta un estado de la lista", () => expect(esEstadoCandidatura("entrevista")).toBe(true));
+  it("rechaza uno que no está", () => expect(esEstadoCandidatura("aceptada")).toBe(false));
+  it("distingue mayúsculas y rechaza lo que no es texto", () => {
+    expect(esEstadoCandidatura("Enviada")).toBe(false);
+    expect(esEstadoCandidatura(null)).toBe(false);
+    expect(ESTADOS_CANDIDATURA).toHaveLength(5);
+  });
+});
+
+describe("parsearDia", () => {
+  it("acepta un día válido", () => expect(parsearDia("2026-03-15")).toBe("2026-03-15"));
+  it("rechaza días que no existen y otros formatos", () => {
+    expect(parsearDia("2026-02-30")).toBeNull();
+    expect(parsearDia("2026-13-01")).toBeNull();
+    expect(parsearDia("15/03/2026")).toBeNull();
+    expect(parsearDia("2026-3-15")).toBeNull();
+  });
+  it("límites: 29 de febrero, años 1900 y 2100", () => {
+    expect(parsearDia("2024-02-29")).toBe("2024-02-29");
+    expect(parsearDia("2025-02-29")).toBeNull();
+    expect(parsearDia("1900-01-01")).toBe("1900-01-01");
+    expect(parsearDia("2100-12-31")).toBe("2100-12-31");
+    expect(parsearDia("1899-12-31")).toBeNull();
+    expect(parsearDia("2101-01-01")).toBeNull();
+  });
+});
+
+describe("validarCandidatura", () => {
+  const valida = {
+    empresa: " Acme ",
+    puesto: "Formadora",
+    enlace: "acme.es/empleo",
+    fecha: "2026-03-15",
+    estado: "enviada",
+    version_id: "3F2B8C1E-9A4D-4E6F-8B2A-1C3D5E7F9A0B",
+    notas: "",
+  };
+
+  it("acepta una candidatura válida y la normaliza", () =>
+    expect(validarCandidatura(valida)).toEqual({
+      ok: true,
+      datos: {
+        empresa: "Acme",
+        puesto: "Formadora",
+        enlace: "https://acme.es/empleo",
+        fecha: "2026-03-15",
+        estado: "enviada",
+        version_id: "3f2b8c1e-9a4d-4e6f-8b2a-1c3d5e7f9a0b",
+        notas: null,
+      },
+    }));
+
+  it("sin versión ni enlace, quedan a null", () => {
+    const r = validarCandidatura({ ...valida, enlace: "", version_id: "" });
+    expect(r.ok && [r.datos.enlace, r.datos.version_id]).toEqual([null, null]);
+  });
+
+  it("exige empresa, puesto, fecha y estado", () => {
+    const r = validarCandidatura({});
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(Object.keys(r.errores).sort()).toEqual(["empresa", "estado", "fecha", "puesto"]);
+  });
+
+  it("rechaza un estado fuera de la lista", () => {
+    const r = validarCandidatura({ ...valida, estado: "aceptada" });
+    expect(r.ok === false && r.errores.estado).toBe("Elige un estado de la lista.");
+  });
+
+  it("solo acepta enlaces http o https", () => {
+    expect(validarCandidatura({ ...valida, enlace: "javascript:alert(1)" }).ok).toBe(false);
+    expect(validarCandidatura({ ...valida, enlace: "ftp://acme.es/oferta" }).ok).toBe(false);
+    expect(validarCandidatura({ ...valida, enlace: "http://acme.es/oferta" }).ok).toBe(true);
+  });
+
+  it("rechaza una fecha imposible", () => {
+    const r = validarCandidatura({ ...valida, fecha: "2026-02-30" });
+    expect(r.ok === false && "fecha" in r.errores).toBe(true);
+  });
+
+  it("rechaza una versión que no es un id", () => {
+    const r = validarCandidatura({ ...valida, version_id: "123" });
+    expect(r.ok === false && r.errores.version_id).toBe("Elige una versión de la lista.");
+  });
+
+  it("límites de longitud: justo en el máximo vale, uno más no", () => {
+    const { empresa, puesto, notas, enlace } = LIMITES_CANDIDATURA;
+    expect(
+      validarCandidatura({
+        ...valida,
+        empresa: "a".repeat(empresa),
+        puesto: "b".repeat(puesto),
+        notas: "c".repeat(notas),
+        enlace: `https://a.es/${"x".repeat(enlace - 13)}`,
+      }).ok,
+    ).toBe(true);
+    const r = validarCandidatura({
+      ...valida,
+      empresa: "a".repeat(empresa + 1),
+      puesto: "b".repeat(puesto + 1),
+      notas: "c".repeat(notas + 1),
+      enlace: `https://a.es/${"x".repeat(enlace - 12)}`,
+    });
+    expect(r.ok === false && Object.keys(r.errores).sort()).toEqual([
+      "empresa",
+      "enlace",
+      "notas",
+      "puesto",
+    ]);
+  });
+});
+
+describe("validarFiltroEstado", () => {
+  it("acepta un estado válido", () => expect(validarFiltroEstado("oferta")).toBe("oferta"));
+  it("rechaza un estado desconocido o vacío", () => {
+    expect(validarFiltroEstado("aceptada")).toBeNull();
+    expect(validarFiltroEstado("")).toBeNull();
+    expect(validarFiltroEstado(undefined)).toBeNull();
+  });
+  it("de una lista usa el primero y quita espacios", () => {
+    expect(validarFiltroEstado(["enviada", "oferta"])).toBe("enviada");
+    expect(validarFiltroEstado(" entrevista ")).toBe("entrevista");
   });
 });
