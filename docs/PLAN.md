@@ -262,7 +262,7 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
 
 ## Bloque D · Candidaturas (extra)
 
-- [ ] **D1. Registro de candidaturas.** Tabla `candidaturas`: empresa, puesto, enlace,
+- [x] **D1. Registro de candidaturas.** Tabla `candidaturas`: empresa, puesto, enlace,
   fecha, estado (pendiente de enviar, enviada, entrevista, oferta, descartada), versión del
   CV usada (opcional) y notas. Página `/candidaturas` con alta, edición, borrado, filtro por
   estado y contador por estado.

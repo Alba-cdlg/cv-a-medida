@@ -28,6 +28,7 @@ describe("seccionActiva", () => {
     expect(seccionActiva("/panel")).toBe("/panel");
     expect(seccionActiva("/informacion")).toBe("/informacion");
     expect(seccionActiva("/versiones")).toBe("/versiones");
+    expect(seccionActiva("/candidaturas")).toBe("/candidaturas");
   });
 
   it("marca la sección en sus subpáginas", () => {
@@ -44,7 +45,7 @@ describe("seccionActiva", () => {
     expect(seccionActiva("/login")).toBeNull();
     expect(seccionActiva("/versionesx")).toBeNull();
     expect(seccionActiva("/panelito")).toBeNull();
-    expect(seccionActiva("/candidaturas")).toBeNull();
+    expect(seccionActiva("/candidaturasx")).toBeNull();
   });
 
   it("casos límite: ruta nula, vacía o sin secciones", () => {
@@ -55,9 +56,9 @@ describe("seccionActiva", () => {
   });
 
   it("una sección nueva funciona solo con añadirla a la lista", () => {
-    const conCandidaturas = [...SECCIONES, { href: "/candidaturas", nombre: "Candidaturas" }];
-    expect(seccionActiva("/candidaturas/nueva", conCandidaturas)).toBe("/candidaturas");
-    expect(seccionActiva("/versiones/nueva-con-ia", conCandidaturas)).toBe("/versiones");
+    const conAjustes = [...SECCIONES, { href: "/ajustes", nombre: "Ajustes" }];
+    expect(seccionActiva("/ajustes/cuenta", conAjustes)).toBe("/ajustes");
+    expect(seccionActiva("/candidaturas/abc", conAjustes)).toBe("/candidaturas");
   });
 
   it("con secciones anidadas gana la más específica", () => {

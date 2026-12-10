@@ -9,6 +9,7 @@ export const SECCIONES: readonly Seccion[] = [
   { href: "/panel", nombre: "Panel" },
   { href: "/informacion", nombre: "Mi información" },
   { href: "/versiones", nombre: "Versiones" },
+  { href: "/candidaturas", nombre: "Candidaturas" },
 ];
 
 /**

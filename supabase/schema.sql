@@ -322,3 +322,71 @@ drop policy if exists "usos_ia: borrar los propios" on public.usos_ia;
 create policy "usos_ia: borrar los propios" on public.usos_ia
   for delete to authenticated
   using ((select auth.uid()) = user_id and false);
+
+-- ---------------------------------------------------------------------------
+-- D1 · Candidaturas: empresa, puesto, enlace a la oferta, fecha, estado, versión del CV
+-- usada (opcional) y notas. Los límites coinciden con LIMITES_CANDIDATURA y
+-- ESTADOS_CANDIDATURA de src/lib/validation.ts. Opcionales vacíos = null.
+-- Si se borra la versión vinculada, la candidatura se queda sin versión (on delete set null).
+-- ---------------------------------------------------------------------------
+
+-- Comprueba que la versión vinculada (si la hay) es de la persona con sesión (relación
+-- candidatura → versión solo hacia filas propias). Se usa en las políticas de insert/update.
+create or replace function public.version_es_propia(version uuid)
+returns boolean
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select version is null or exists (
+    select 1 from public.versiones v
+    where v.id = version and v.user_id = (select auth.uid())
+  );
+$$;
+
+create table if not exists public.candidaturas (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  empresa text not null check (char_length(empresa) between 1 and 150),
+  puesto text not null check (char_length(puesto) between 1 and 150),
+  enlace text check (enlace is null or (char_length(enlace) <= 300 and enlace ~* '^https?://')),
+  fecha date not null default current_date check (fecha between '1900-01-01' and '2100-12-31'),
+  estado text not null default 'pendiente'
+    check (estado in ('pendiente', 'enviada', 'entrevista', 'oferta', 'descartada')),
+  version_id uuid references public.versiones (id) on delete set null,
+  notas text check (notas is null or char_length(notas) between 1 and 2000),
+  creado_en timestamptz not null default now(),
+  actualizado_en timestamptz not null default now()
+);
+
+create index if not exists candidaturas_user_id_idx on public.candidaturas (user_id);
+create index if not exists candidaturas_version_id_idx on public.candidaturas (version_id);
+
+drop trigger if exists candidaturas_actualizado_en on public.candidaturas;
+create trigger candidaturas_actualizado_en
+  before update on public.candidaturas
+  for each row execute function public.poner_actualizado_en();
+
+alter table public.candidaturas enable row level security;
+
+drop policy if exists "candidaturas: ver las propias" on public.candidaturas;
+create policy "candidaturas: ver las propias" on public.candidaturas
+  for select to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "candidaturas: crear las propias" on public.candidaturas;
+create policy "candidaturas: crear las propias" on public.candidaturas
+  for insert to authenticated
+  with check ((select auth.uid()) = user_id and public.version_es_propia(version_id));
+
+drop policy if exists "candidaturas: modificar las propias" on public.candidaturas;
+create policy "candidaturas: modificar las propias" on public.candidaturas
+  for update to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id and public.version_es_propia(version_id));
+
+drop policy if exists "candidaturas: borrar las propias" on public.candidaturas;
+create policy "candidaturas: borrar las propias" on public.candidaturas
+  for delete to authenticated
+  using ((select auth.uid()) = user_id);

@@ -511,6 +511,41 @@ textarea {
   flex: 1 1 220px;
 }
 
+/* Contador y filtro por estado (candidaturas) */
+.filtro-estados {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1rem 0;
+  padding: 0;
+}
+
+.estado-filtro {
+  display: inline-block;
+  border: 1px solid var(--linea);
+  border-radius: 999px;
+  padding: 0.25rem 0.8rem;
+  background: var(--papel);
+  color: var(--tinta);
+  text-decoration: none;
+}
+
+.estado-filtro:hover {
+  background: var(--papel-oscuro);
+}
+
+.estado-filtro[aria-current="page"] {
+  background: var(--tinta);
+  border-color: var(--tinta);
+  color: var(--papel);
+  font-weight: 600;
+}
+
+.estado-filtro[aria-current="page"] .contador {
+  color: var(--papel);
+}
+
 /* Botones en fila (formularios, confirmaciones) */
 .botones {
   display: flex;
