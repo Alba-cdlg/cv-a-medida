@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { dependenciasIA } from "@/lib/ia/cliente";
-import { promptImportarCv, quitarDatosContacto } from "@/lib/ia/prompts";
+import { etiquetasParaIA, promptImportarCv, quitarDatosContacto } from "@/lib/ia/prompts";
 import { validarPropuestaImportacion } from "@/lib/ia/respuestas";
 import { pedirPropuestaIA } from "@/lib/ia/servicio";
 import {
@@ -16,7 +16,7 @@ import { obtenerSesion } from "@/lib/supabase/server";
 import type { Elemento, EstadoFormulario, EstadoImportacion } from "@/lib/tipos";
 import { validarImportacion, validarTextoCv } from "@/lib/validation";
 
-type ElementoExistente = Pick<Elemento, "tipo" | "titulo" | "entidad">;
+type ElementoExistente = Pick<Elemento, "tipo" | "titulo" | "entidad" | "etiquetas">;
 
 /**
  * Pide a la IA una propuesta de perfil y elementos a partir del CV pegado. No guarda nada:
@@ -36,7 +36,8 @@ export async function proponerImportacion(
   const { supabase, user } = await obtenerSesion();
   if (!user) redirect("/login");
 
-  // Lo guardado solo se usa para la revisión (parecidos y valores actuales): no va a la IA.
+  // Lo guardado se usa para la revisión (parecidos y valores actuales). A la IA solo van las
+  // etiquetas de los elementos (UI2c), para que reutilice las que ya tiene la persona.
   const [perfil, elementos] = await Promise.all([
     supabase
       .from("perfiles")
@@ -45,7 +46,7 @@ export async function proponerImportacion(
       .maybeSingle<NonNullable<PerfilActual>>(),
     supabase
       .from("elementos")
-      .select("tipo, titulo, entidad")
+      .select("tipo, titulo, entidad, etiquetas")
       .eq("user_id", user.id)
       .overrideTypes<ElementoExistente[], { merge: false }>(),
   ]);
@@ -57,9 +58,10 @@ export async function proponerImportacion(
   }
 
   const textoParaIA = quitarDatosContacto(r.datos);
+  const etiquetasExistentes = etiquetasParaIA((elementos.data ?? []).map((e) => e.etiquetas ?? []));
   const resultado = await pedirPropuestaIA(
-    promptImportarCv(textoParaIA),
-    (json) => validarPropuestaImportacion(json, { texto: textoParaIA }),
+    promptImportarCv(textoParaIA, etiquetasExistentes),
+    (json) => validarPropuestaImportacion(json, { texto: textoParaIA, etiquetasExistentes }),
     dependenciasIA(supabase, user.id),
   );
   if (!resultado.ok) return { ...anterior, error: resultado.error };
