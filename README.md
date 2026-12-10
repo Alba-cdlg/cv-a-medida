@@ -39,6 +39,17 @@ El historial real del equipo está en [`docs/REGISTRO.md`](./docs/REGISTRO.md).
 4. **Project Settings › API**: copia la Project URL y la *publishable key*.
 5. Cada vez que el equipo cambie `supabase/schema.sql`: **SQL Editor** › pega el archivo › **Run**.
 
+#### Datos de demostración (opcional)
+`supabase/demo.sql` llena la cuenta **demo@cvamedida.app** con datos inventados: perfil,
+trayectoria, dos versiones del CV y cuatro candidaturas.
+1. La cuenta tiene que existir antes: **Authentication › Users › Add user** con ese correo
+   (*Auto Confirm User*). Si no existe, el script se para con un mensaje claro.
+2. Ejecuta primero `supabase/schema.sql` (las tablas tienen que existir).
+3. **SQL Editor** › pega `supabase/demo.sql` entero › **Run**.
+
+Se puede repetir cuando quieras: borra los datos de la app de esa cuenta (también su contador
+de usos de la IA) y los vuelve a crear. No toca otras cuentas.
+
 ### 2. Gemini
 1. Entra en **Google AI Studio** con tu cuenta de Google › **Get API key** › crea una clave.
 2. Copia el nombre exacto de un modelo **Flash** gratuito.

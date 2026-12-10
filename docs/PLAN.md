@@ -310,9 +310,10 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
 
 ## Bloque E · Entrega
 
-- [ ] **E1. Datos de demostración.** `supabase/demo.sql` con datos **inventados** para el
-  usuario de prueba (perfil, ~10 elementos con etiquetas, 2 versiones, 4 candidaturas).
-  Instrucciones en el README para ejecutarlo con el id de ese usuario.
+- [x] **E1. Datos de demostración.** `supabase/demo.sql` con datos **inventados** para el
+  usuario de prueba demo@cvamedida.app (perfil, 17 elementos con etiquetas, 2 versiones,
+  4 candidaturas). Busca el id por correo en `auth.users` y se puede repetir (borra y vuelve
+  a crear). Instrucciones en el README para ejecutarlo.
 - [ ] **E2. Revisión final.** Testing revisa TODO el proyecto contra `DIRECTRICES.md`.
 - [ ] **E3. README final.** Enlace de producción, usuario de prueba y resumen de
   `docs/REGISTRO.md`.
