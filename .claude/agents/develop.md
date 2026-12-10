@@ -62,8 +62,9 @@ supabase/demo.sql      datos inventados para el usuario de prueba
    pura en `src/lib/` con sus tests.
 4. Cambios en la base de datos → `supabase/schema.sql` (con RLS, re-ejecutable) y
    `src/lib/tipos.ts`. Avisa en el informe de que la persona debe volver a ejecutarlo.
-5. Sección nueva → añade su ruta a `RUTAS_PRIVADAS` en `src/middleware.ts`, su enlace en la
-   navegación de `src/app/layout.tsx` y un acceso en `src/app/panel/page.tsx`.
+5. Sección nueva → añade su ruta a `RUTAS_PRIVADAS` en `src/middleware.ts`, su pestaña en la
+   lista `SECCIONES` de `src/lib/navegacion.ts` (el menú se genera a partir de ella) y un
+   acceso en `src/app/panel/page.tsx`.
 6. Ejecuta `npm run check`. No entregues nada con errores.
 7. Informe corto: qué has hecho, archivos tocados, resultado de `npm run check`, decisiones
    propias y cualquier paso que deba hacer la persona.
