@@ -7,6 +7,8 @@
   --acento: #8a3b12;
   --acento-hover: #6e2e0d;
   --rotulador: #ffe56b;
+  --ficha: #fffdf8;
+  --ficha-borde: #b3a68c;
   --ok: #1f6b3a;
   --error: #a3221a;
   --radio: 10px;
@@ -66,6 +68,21 @@ mark {
   padding: 0 0.1em;
 }
 
+/*
+ * Títulos de página con el mismo subrayado de rotulador que el <mark> de la portada.
+ * Como son bloques, la franja se pinta con un subrayado grueso (por debajo del texto)
+ * que sigue cada línea si el título se parte. No se aplica dentro del CV (.cv), ni en
+ * la portada (ya lleva su <mark>), ni a los h2 de dentro de una ficha.
+ */
+.contenido h1:not(.cv *, .portada *),
+.contenido h2:not(.cv *, .tarjeta *) {
+  text-decoration-line: underline;
+  text-decoration-color: var(--rotulador);
+  text-decoration-thickness: 0.45em;
+  text-underline-offset: -0.3em;
+  text-decoration-skip-ink: none;
+}
+
 /* Estructura */
 .cabecera {
   max-width: 960px;
@@ -97,18 +114,21 @@ mark {
   --pestana-fondo: #e6dcc7;
   --pestana-fondo-hover: var(--papel-oscuro);
   --pestana-texto: #4a4238;
-  --pestana-borde: #c9bca3;
+  /* ≥ 3:1 frente al papel (4,15:1), al fondo de la pestaña (3,29:1) y al hover (3,74:1). */
+  --pestana-borde: #85755a;
   margin-top: 0.75rem;
   min-width: 0;
   max-width: 100%;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
-  /* La raya del archivador: va al fondo de la caja y la pestaña activa la tapa. */
-  background: linear-gradient(var(--pestana-borde), var(--pestana-borde)) bottom / 100% 1px
-    no-repeat;
 }
 
+/*
+ * La raya del archivador es el borde inferior de la propia lista (dentro del contenido que
+ * se desplaza), así la barra de desplazamiento, si se ve, queda debajo y no la separa de
+ * las pestañas. Cada pestaña baja 1 px para pisarla; la activa la tapa con su fondo.
+ */
 .pestanas-lista {
   display: flex;
   align-items: flex-end;
@@ -118,11 +138,13 @@ mark {
   padding: 0;
   width: max-content;
   min-width: 100%;
+  border-bottom: 1px solid var(--pestana-borde);
 }
 
 .pestanas-lista li {
   display: flex;
   flex: none;
+  margin-bottom: -1px;
 }
 
 .pestana {
@@ -150,7 +172,7 @@ mark {
   font-weight: 700;
   padding-top: 0.7rem;
   border-top: 3px solid var(--acento);
-  border-bottom-color: transparent;
+  border-bottom-color: var(--papel);
   text-decoration: none;
 }
 
@@ -247,10 +269,15 @@ mark {
 }
 
 /* Tarjetas y formularios */
+/*
+ * Fichas de papel: fondo crema claro, borde fino y una sombra dura desplazada, sin
+ * desenfoque ni degradados. El CV (.cv) no usa estas clases.
+ */
 .tarjeta {
-  background: #fff;
-  border: 1px solid var(--linea);
-  border-radius: var(--radio);
+  background: var(--ficha);
+  border: 1px solid var(--ficha-borde);
+  border-radius: 4px;
+  box-shadow: 3px 3px 0 var(--linea);
   padding: 1.25rem;
   margin-bottom: 1.25rem;
 }
