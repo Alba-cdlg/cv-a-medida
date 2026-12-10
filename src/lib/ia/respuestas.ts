@@ -849,6 +849,49 @@ export function leerEtiquetasImportadas(valor: unknown): string[] {
     .slice(0, LIMITES_ELEMENTO.etiquetas);
 }
 
+/**
+ * Clave para comparar etiquetas: sin mayúsculas, sin tildes ni otras marcas (la «ñ» cuenta
+ * como «n») y sin espacios. «Desarrollo  web», «desarrolloweb» y «DESARROLLO WEB» comparten
+ * clave; «Diseño» y «diseno», también.
+ */
+export function claveEtiqueta(etiqueta: string): string {
+  return normalizarParaBuscar(etiqueta).replace(/\s+/g, "");
+}
+
+/**
+ * UI2c: red de seguridad tras validar la propuesta de la C3. Cada etiqueta sugerida que solo
+ * difiere de una existente en mayúsculas, tildes o espacios (`claveEtiqueta`) se cambia por la
+ * existente, escrita como la tiene la persona («desarrollo  web» → «Desarrollo web», «diseno» →
+ * «Diseño»); después se quitan las repetidas que resultan en el mismo elemento (sin distinguir
+ * mayúsculas, como `parsearEtiquetas`). Las demás se quedan
+ * igual: aquí no se buscan sinónimos (eso lo pide el prompt). Si hay varias existentes con la
+ * misma clave, gana la primera de `existentes`. Sin existentes, devuelve las mismas etiquetas.
+ */
+export function unificarEtiquetas(
+  sugeridas: readonly string[],
+  existentes: readonly string[],
+): string[] {
+  const porClave = new Map<string, string>();
+  for (const e of existentes) {
+    const clave = claveEtiqueta(e);
+    if (clave !== "" && !porClave.has(clave)) porClave.set(clave, e.replace(/\s+/g, " ").trim());
+  }
+  const vistas = new Set<string>();
+  const resultado: string[] = [];
+  for (const sugerida of sugeridas) {
+    const clave = claveEtiqueta(sugerida);
+    if (clave === "") continue;
+    const etiqueta = porClave.get(clave) ?? sugerida;
+    // Repetidas como en `parsearEtiquetas` (sin distinguir mayúsculas): sin existentes, el
+    // resultado es el mismo que antes de la UI2c.
+    const vista = etiqueta.toLowerCase();
+    if (vistas.has(vista)) continue;
+    vistas.add(vista);
+    resultado.push(etiqueta);
+  }
+  return resultado;
+}
+
 /** Dirección sin protocolo, sin «www.» y sin «/» final, en minúsculas, para buscarla en el texto. */
 function urlParaBuscar(url: string): string {
   return url
@@ -948,13 +991,16 @@ function leerElementoImportado(valor: unknown): DatosElemento | null {
  * - elementos: descarta los de tipo no permitido o sin título y los repetidos (mismo tipo,
  *   título y entidad); recorta los textos a los límites de los elementos; fechas no válidas
  *   vacías (`leerPeriodoImportado`); etiquetas normalizadas (`leerEtiquetasImportadas`);
- *   como mucho `LIMITES_IMPORTACION.elementos`.
+ *   como mucho `LIMITES_IMPORTACION.elementos`;
+ * - etiquetas: si se pasan `etiquetasExistentes`, las que solo difieren de una existente en
+ *   mayúsculas, tildes o espacios se cambian por ella (`unificarEtiquetas`, UI2c).
  * `texto` es el CV tal como se envió a la IA (ya sin datos de contacto).
  */
 export function validarPropuestaImportacion(
   json: unknown,
-  contexto: { texto: string },
+  contexto: { texto: string; etiquetasExistentes?: readonly string[] },
 ): PropuestaImportacion | null {
+  const existentes = contexto.etiquetasExistentes ?? [];
   if (!esObjeto(json)) return null;
   const lista = leerCampo(json, "e", "elementos");
   if (!Array.isArray(lista)) return null;
@@ -963,8 +1009,9 @@ export function validarPropuestaImportacion(
   const elementos: DatosElemento[] = [];
   for (const item of lista) {
     if (elementos.length >= LIMITES_IMPORTACION.elementos) break;
-    const elemento = leerElementoImportado(item);
-    if (elemento === null) continue;
+    const leido = leerElementoImportado(item);
+    if (leido === null) continue;
+    const elemento = { ...leido, etiquetas: unificarEtiquetas(leido.etiquetas, existentes) };
     const clave = claveElementoImportado(elemento);
     if (vistos.has(clave)) continue;
     vistos.add(clave);

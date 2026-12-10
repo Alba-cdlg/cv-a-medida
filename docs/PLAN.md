@@ -295,7 +295,7 @@ del proyecto: Next 15, ESLint 9, TypeScript 5, `@types/node` 22.
     que explique qué hacer y aviso si falla la carga.
     *Acepta si:* los números son los de la cuenta; con 0 se explica el primer paso; hay tests
     de la lógica que no dependa de Supabase.
-  - [ ] **UI2c. Etiquetas reutilizadas al importar.** En «Importar desde un CV», las etiquetas
+  - [x] **UI2c. Etiquetas reutilizadas al importar.** En «Importar desde un CV», las etiquetas
     sugeridas reutilizan las que ya tiene la persona cuando significan lo mismo (por ejemplo,
     «Web» en lugar de «Desarrollo Web» o «DAW»): se pasan sus etiquetas a la IA con la
     instrucción de reutilizarlas y, además, una normalización en el servidor que cambia una
